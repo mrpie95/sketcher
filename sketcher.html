@@ -1,0 +1,2519 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Sketcher</title>
+<style>
+  :root, [data-theme="night"] {
+    color-scheme: dark;
+    --bg:#0f1115; --canvas-bg:#0f1115;
+    --panel:#171a21; --panel-2:#1f232c;
+    --line:#2a2f3a; --line-2:#3a4250;
+    --text:#e7e9ee; --muted:#8a93a6;
+    --accent:#6ee7b7; --accent-bg:#1e3a2e; --accent-strong:#10b981;
+    --warn:#f59e0b; --bad:#ef4444;
+    --grid-axis:#3a4250; --grid-minor:#1c2029;
+    --pt:#6ee7b7; --pt-sel:#f59e0b; --pt-fixed:#ef4444; --pt-stroke:#0f1115;
+    --seg:#cbd1dc; --seg-sel:#f59e0b;
+    --halo:#f59e0b;
+    --marker:#8a93a6; --dim:#6ee7b7; --measured:#8a93a6;
+    --bin-rest:#8a93a6; --bin-active:#ef4444;
+  }
+  [data-theme="day"] {
+    color-scheme: light;
+    --bg:#f5f7fa; --canvas-bg:#fafbfd;
+    --panel:#ffffff; --panel-2:#f1f3f7;
+    --line:#d4dae5; --line-2:#b8c0cd;
+    --text:#1a1d23; --muted:#6b7280;
+    --accent:#059669; --accent-bg:#d1fae5; --accent-strong:#10b981;
+    --warn:#d97706; --bad:#dc2626;
+    --grid-axis:#b8c0cd; --grid-minor:#e7eaef;
+    --pt:#059669; --pt-sel:#ea580c; --pt-fixed:#dc2626; --pt-stroke:#ffffff;
+    --seg:#334155; --seg-sel:#ea580c;
+    --halo:#ea580c;
+    --marker:#6b7280; --dim:#059669; --measured:#6b7280;
+    --bin-rest:#6b7280; --bin-active:#dc2626;
+  }
+  html, body { margin:0; height:100%; font-family: system-ui, sans-serif; background:var(--bg); color:var(--text); overflow:hidden; transition: background 0.2s, color 0.2s; }
+  body { display:flex; }
+  #stage { flex:1; position:relative; display:flex; flex-direction:column; }
+  #hint { padding:8px 12px; background:var(--panel-2); border-bottom:1px solid var(--line); font-size:12px; color:var(--accent); }
+  #hint.warn { color:var(--warn); }
+  #hint.err { color:var(--bad); }
+  #canvasWrap { flex:1; position:relative; background:var(--canvas-bg); }
+  svg { width:100%; height:100%; display:block; background:var(--canvas-bg); transition: background 0.2s; }
+  body.spaceHeld svg { cursor: ns-resize; }
+  body.panning svg { cursor: grabbing; }
+  body.zooming svg { cursor: ns-resize; }
+
+  /* Hide CAD-only canvas chrome while on the Design tab. */
+  body[data-tab="design"] #toolRest { display: none; }
+  body[data-tab="design"] #hint { color: var(--muted); }
+
+  #panel { width:320px; background:var(--panel); border-left:1px solid var(--line); display:flex; flex-direction:column; overflow:hidden; transition: background 0.2s, border-color 0.2s; }
+  .panel-section { padding:10px 12px; border-bottom:1px solid var(--line); }
+  .panel-section.scroll { flex:1; overflow:auto; }
+  h3, h4 { color: var(--text); }
+  h4 { color: var(--muted); }
+  button { padding:5px 8px; background:var(--panel-2); color:var(--text); border:1px solid var(--line); border-radius:4px; cursor:pointer; font-size:12px; transition: background 0.15s, border-color 0.15s, color 0.15s; }
+  button:hover:not(:disabled) { background:var(--line); }
+  button.active { background:var(--accent-bg); border-color:var(--accent-strong); color:var(--accent); }
+  button:disabled { opacity:0.35; cursor:not-allowed; }
+  button.danger { color:var(--bad); }
+
+  /* Tabs */
+  .tabs { display:flex; gap:0; padding:0 12px; padding-top:10px; background:var(--panel); border-bottom:1px solid var(--line); }
+  .tab { flex:1; padding:8px 0; background:transparent; border:none; border-bottom:2px solid transparent; border-radius:0; color:var(--muted); font-weight:500; font-size:12px; text-transform:uppercase; letter-spacing:0.08em; cursor:pointer; }
+  .tab:hover:not(.active) { color:var(--text); background:transparent; }
+  .tab.active { color:var(--accent); border-bottom-color:var(--accent-strong); background:transparent; }
+  .tab-pane[hidden] { display:none; }
+  .tab-pane { display:flex; flex-direction:column; flex:1; overflow:hidden; }
+
+  /* Header with theme toggle */
+  .header-row { display:flex; align-items:center; justify-content:space-between; }
+  #themeToggle { width:30px; height:30px; padding:0; display:flex; align-items:center; justify-content:center; font-size:15px; line-height:1; background:transparent; border:1px solid var(--line); }
+  #themeToggle:hover { border-color: var(--accent-strong); }
+
+  /* Design tab */
+  .swatch-row { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
+  .swatch { width:22px; height:22px; border-radius:4px; border:2px solid var(--line); cursor:pointer; padding:0; }
+  .swatch:hover { transform: scale(1.1); border-color: var(--accent); }
+  .swatch.active { border-color: var(--accent-strong); transform: scale(1.1); }
+  .swatch.none { background: linear-gradient(45deg, transparent 47%, var(--bad) 47%, var(--bad) 53%, transparent 53%); }
+  .design-empty { color:var(--muted); font-size:12px; padding:14px 6px; line-height:1.5; }
+  input[type="color"] { width:38px; height:24px; padding:0; border:1px solid var(--line); border-radius:4px; cursor:pointer; background:transparent; }
+  #zoomBadge { position:absolute; right:10px; bottom:10px; padding:4px 8px; background:var(--panel-2); border:1px solid var(--line); border-radius:4px; font-size:11px; font-family: ui-monospace, monospace; color:var(--text); pointer-events:none; transition: color 0.15s, border-color 0.15s; opacity:0.9; }
+  #zoomBadge.flash { color:var(--accent); border-color:var(--accent-strong); }
+
+  /* Tool rest = quick bin. Quarter-circle in the top-right; hover to drop your tool. */
+  #toolRest {
+    position:absolute; top:0; right:0; width:60px; height:60px;
+    background: var(--panel);
+    border: 1px solid var(--line); border-top:none; border-right:none;
+    border-bottom-left-radius: 100%;
+    transition: width 0.25s cubic-bezier(.2,.9,.3,1.3), height 0.25s cubic-bezier(.2,.9,.3,1.3), box-shadow 0.25s, border-color 0.25s;
+    overflow:hidden;
+    cursor:pointer;
+  }
+  #toolRest:hover {
+    width:130px; height:130px;
+    border-color: var(--bin-active);
+    box-shadow: -4px 4px 28px color-mix(in srgb, var(--bin-active) 25%, transparent);
+  }
+  #toolRest.consumed {
+    border-color: var(--accent);
+    box-shadow: -4px 4px 28px color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  .tr-icon {
+    position:absolute; right:14px; top:14px; width:22px; height:22px;
+    display:flex; align-items:center; justify-content:center;
+    color:var(--text); font-size:14px; font-family: ui-monospace, monospace;
+    pointer-events:none; user-select:none;
+    transition: top 0.3s cubic-bezier(.6,.2,.7,1), opacity 0.25s, transform 0.3s;
+  }
+  #toolRest:hover .tr-icon { top: 70px; opacity: 0; transform: rotate(45deg) scale(0.6); }
+  .tr-bin {
+    position:absolute; top:8px; right:8px;
+    font-size:18px; line-height:1;
+    transition: top 0.25s, right 0.25s, font-size 0.25s, transform 0.25s, color 0.25s;
+    color:var(--bin-rest);
+    pointer-events:none; user-select:none;
+  }
+  #toolRest:hover .tr-bin {
+    top:32px; right:32px;
+    font-size:42px;
+    transform: rotate(-12deg);
+    color:var(--bin-active);
+  }
+  .tr-label {
+    position:absolute; bottom:8px; left:8px; font-size:10px; color:var(--muted);
+    text-transform:uppercase; letter-spacing:0.1em; opacity:0;
+    transition: opacity 0.2s 0.05s;
+    pointer-events:none;
+  }
+  #toolRest:hover .tr-label { opacity:1; }
+
+  h3 { margin:0 0 6px; font-size:14px; }
+  h4 { margin:8px 0 4px; font-size:11px; text-transform:uppercase; letter-spacing:0.06em; }
+  .btnrow { display:flex; flex-wrap:wrap; gap:4px; }
+  .row { display:flex; gap:6px; }
+  .row > * { flex:1; }
+
+  /* Tree */
+  .tree { font-size:12px; font-family: ui-monospace, Menlo, monospace; }
+  .tnode { padding: 1px 0; }
+  .trow { display:flex; align-items:center; gap:4px; padding:2px 4px; border-radius:3px; cursor:pointer; user-select:none; color:var(--text); }
+  .trow:hover { background:var(--panel-2); }
+  .trow.sel { background:var(--accent-bg); color:var(--accent); }
+  .trow.head { color:var(--muted); cursor:default; font-size:10px; text-transform:uppercase; letter-spacing:0.05em; padding-top:6px; }
+  .trow.head:hover { background:transparent; }
+  .tchildren { padding-left:14px; border-left:1px dashed var(--line); margin-left:4px; }
+  .trow .del { margin-left:auto; padding:0 5px; font-size:11px; background:transparent; border:none; color:var(--muted); }
+  .trow .del:hover { color:var(--bad); }
+
+  /* Form bits */
+  input.num { width:60px; padding:3px 5px; background:var(--panel-2); color:var(--text); border:1px solid var(--line); border-radius:3px; font-size:12px; font-family: ui-monospace, monospace; }
+  label.inline { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text); }
+
+  /* Canvas entities */
+  circle.pt { fill:var(--pt); stroke:var(--pt-stroke); cursor:grab; transition: stroke 0.12s, stroke-width 0.12s; }
+  circle.pt.sel { fill:var(--pt-sel); stroke:var(--pt-stroke); }
+  circle.pt.fixed { fill:var(--pt-fixed); }
+  circle.pt.fixed.sel { fill:var(--pt-sel); stroke:var(--pt-fixed); }
+  circle.halo { fill:none; stroke:var(--halo); pointer-events:none; }
+  /* Hover ring around points — same look as the polyline-close ring. */
+  circle.pt-hover-ring { fill: none; stroke: var(--halo); stroke-dasharray: 3 3; opacity: 0; pointer-events: none; transition: opacity 0.12s; }
+  body.pickable .hit:hover + circle.pt-hover-ring { opacity: 0.85; }
+  /* Standalone circles (shape) */
+  circle.shape-circle { fill: none; stroke: var(--seg); stroke-width: 1.5; cursor: pointer; transition: stroke 0.12s, stroke-width 0.12s; }
+  circle.shape-circle.sel { stroke: var(--seg-sel); stroke-width: 2.5; }
+  body.pickable circle.shape-circle:hover { stroke: var(--accent); stroke-width: 2.5; }
+  line.circle-radius-line { stroke: var(--dim); stroke-width: 0.7; stroke-dasharray: 3 3; opacity: 0.7; }
+  text.circle-radius-label { fill: var(--dim); font-weight: 600; }
+  line.seg { stroke:var(--seg); stroke-width:1.5; cursor:pointer; transition: stroke 0.12s, stroke-width 0.12s; }
+  line.seg.sel { stroke:var(--seg-sel); stroke-width:2.5; }
+
+  /* Hover highlight: active in Select tool, OR whenever we're on the Design tab
+     (where every interaction is "pick a polyline to style"). */
+  body.pickable g.pl-group:hover line.seg:not(.sel) { stroke: var(--accent); stroke-width: 2.5; }
+  body.pickable g.pl-group:hover line.seg.sel { stroke-width: 3.5; }
+  body.pickable g.pl-group:hover path.pl-fill { fill-opacity: 0.55; }
+  body.pickable .hit:hover + circle.pt { stroke: var(--accent-strong); stroke-width: 2.5; }
+  /* Whole-shape glow on hover when we're in Design — extra obvious cue */
+  body[data-tab="design"] g.pl-group:hover line.seg { filter: drop-shadow(0 0 4px var(--accent)); }
+  body[data-tab="design"] g.pl-group:hover path.pl-fill { filter: drop-shadow(0 0 6px var(--accent)); fill-opacity: 0.6; }
+  /* Polylines with no user fill: invisible by default, but tint with accent when hovered. */
+  body[data-tab="design"] g.pl-group:hover path.pl-fill.empty { fill: var(--accent); fill-opacity: 0.18; }
+  path.pl-fill { transition: fill-opacity 0.12s, filter 0.12s; }
+  line.seg { transition: stroke 0.12s, stroke-width 0.12s, filter 0.12s; }
+  line.grid-axis { stroke: var(--grid-axis); }
+  line.grid-minor { stroke: var(--grid-minor); }
+  text.marker { fill:var(--marker); font-size:11px; font-family: ui-monospace, monospace; pointer-events:none; user-select:none; }
+  text.marker.dim { fill:var(--dim); font-weight:bold; }
+  text.marker.measured { fill:var(--measured); font-style:italic; }
+
+  /* Engineering-style dimensions */
+  g.dim line.dim-ext, g.dim line.dim-line { stroke-width: 0.8; }
+  g.dim.driving line.dim-ext, g.dim.driving line.dim-line { stroke: var(--dim); }
+  g.dim.driving polygon.dim-arrow { fill: var(--dim); }
+  g.dim.driving text.dim-value { fill: var(--dim); font-weight: 600; }
+  g.dim.measured line.dim-ext, g.dim.measured line.dim-line { stroke: var(--measured); }
+  g.dim.measured polygon.dim-arrow { fill: var(--measured); }
+  g.dim.measured text.dim-value { fill: var(--measured); font-style: italic; }
+  text.dim-value { font-family: ui-monospace, monospace; user-select: none; }
+
+  /* Ruler (construction line) */
+  g.ruler line.ruler-line { stroke: var(--warn); stroke-width: 1.2; stroke-dasharray: 8 3 1 3; opacity: 0.9; transition: stroke-width 0.12s, opacity 0.12s; }
+  g.ruler line.ruler-line.sel { stroke: var(--accent-strong); stroke-width: 2; stroke-dasharray: none; }
+  g.ruler line.ruler-tick { stroke: var(--warn); stroke-width: 0.6; opacity: 0.7; }
+  g.ruler line.ruler-tick.major { stroke-width: 1; opacity: 1; }
+  g.ruler line.ruler-tick.origin { stroke: var(--accent-strong); stroke-width: 1.5; opacity: 1; }
+  g.ruler text.ruler-tick-label { fill: var(--warn); opacity: 0.85; font-family: ui-monospace, monospace; user-select: none; }
+  g.ruler text.ruler-label { fill: var(--warn); font-weight: 600; user-select: none; font-family: ui-monospace, monospace; }
+  /* Hover highlight on rulers (CAD select tool only — Design tab hides rulers entirely). */
+  body.pickable g.ruler:hover line.ruler-line { stroke-width: 2.2; opacity: 1; filter: drop-shadow(0 0 4px var(--warn)); }
+  body[data-tab="design"] g.ruler { display: none; }
+  /* Ruler endpoint handles — distinct from regular points so users see them as part of the ruler. */
+  circle.pt.ruler-end { fill: var(--warn); stroke: var(--canvas-bg); stroke-width: 2; }
+  circle.pt.ruler-end.sel { fill: var(--pt-sel); }
+
+  /* Constraint puck — floats near the selection's centroid; hover expands and fans
+     constraint icons around a circle. Disabled icons grey out per applicable(). */
+  #constraintPuck {
+    position: absolute;
+    width: 38px; height: 38px;
+    border-radius: 50%;
+    background: var(--panel);
+    border: 1.5px solid var(--accent-strong);
+    box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+    transform: translate(-50%, -50%);
+    transition: width 0.25s cubic-bezier(.2,.9,.3,1.3), height 0.25s cubic-bezier(.2,.9,.3,1.3), box-shadow 0.25s;
+    cursor: pointer;
+    z-index: 5;
+    user-select: none;
+  }
+  #constraintPuck:hover {
+    width: 220px; height: 220px;
+    box-shadow: 0 6px 24px color-mix(in srgb, var(--accent) 40%, transparent);
+  }
+  #constraintPuck.flash {
+    border-color: var(--accent);
+    animation: puck-flash 0.4s;
+  }
+  @keyframes puck-flash {
+    0%   { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); }
+    100% { box-shadow: 0 0 0 18px transparent; }
+  }
+  .cp-center {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 14px; color: var(--accent);
+    pointer-events: none; user-select: none;
+    transition: opacity 0.2s;
+  }
+  #constraintPuck:hover .cp-center { opacity: 0; }
+  button.cp-icon {
+    position: absolute;
+    width: 32px; height: 32px;
+    border-radius: 50%;
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; padding: 0;
+    transform: translate(-50%, -50%);
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.22s, transform 0.22s cubic-bezier(.2,.9,.3,1.3), background 0.15s, border-color 0.15s, color 0.15s;
+  }
+  #constraintPuck:hover button.cp-icon { opacity: 1; pointer-events: auto; }
+  button.cp-icon:disabled { opacity: 0.25 !important; pointer-events: none !important; }
+  button.cp-icon:hover:not(:disabled) {
+    background: var(--accent-bg); border-color: var(--accent-strong); color: var(--accent);
+    transform: translate(-50%, -50%) scale(1.18);
+  }
+  /* In Design tab, hide the puck entirely. */
+  body[data-tab="design"] #constraintPuck { display: none; }
+
+  /* Inline dimension editor (positioned absolutely over the canvas at the dim location). */
+  #dimEditor {
+    position:absolute; transform: translate(-50%, -50%);
+    width:60px; padding:3px 6px;
+    background: var(--panel); color: var(--text);
+    border: 1px solid var(--accent-strong); border-radius: 4px;
+    font-size: 12px; font-family: ui-monospace, monospace;
+    text-align: center;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+    outline: none;
+    z-index: 10;
+  }
+  text.dim-value { cursor: pointer; pointer-events: auto; }
+  body[data-tool="select"] text.dim-value:hover { fill: var(--accent-strong); }
+
+  /* Laser cut — bright red beam with glow. */
+  line.laser-cut { stroke: #ff2a44; stroke-width: 2; filter: drop-shadow(0 0 4px #ff0033) drop-shadow(0 0 10px #ff0033); }
+  circle.laser-tip { fill: #ff2a44; filter: drop-shadow(0 0 6px #ff2a44) drop-shadow(0 0 12px #ff2a44); }
+
+  /* Marquee (rubber-band selection): arrow-shaped polygon pointing at the cursor.
+     Crossing mode (drag right→left) is dashed; window mode (left→right) is solid. */
+  polygon.marquee { fill: var(--accent); fill-opacity: 0.08; stroke: var(--accent); stroke-width: 1.2; pointer-events: none; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 35%, transparent)); }
+  polygon.marquee.crossing { stroke-dasharray: 5 3; }
+  circle.coinmark { fill:none; stroke:var(--accent); stroke-dasharray:2 2; pointer-events:none; }
+
+  .log { font-size:11px; color:var(--muted); white-space:pre-wrap; max-height:120px; overflow:auto; background:var(--panel-2); padding:6px; border-radius:4px; font-family: ui-monospace, monospace; }
+  #status { font-size:11px; padding:4px 8px; background:var(--panel-2); border-radius:4px; }
+  #status.ok { color:var(--accent); }
+  #status.err { color:var(--bad); }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="hint">loading…</div>
+  <div id="canvasWrap">
+    <svg id="svg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid meet"></svg>
+    <div id="zoomBadge">100%</div>
+    <div id="constraintPuck" hidden></div>
+    <input id="dimEditor" type="number" step="any" hidden />
+    <div id="toolRest" title="Drop your tool here">
+      <div class="tr-bin">🗑</div>
+      <div class="tr-icon" id="trActiveIcon">◰</div>
+      <div class="tr-label">drop</div>
+    </div>
+  </div>
+</div>
+
+<div id="panel">
+  <div class="panel-section">
+    <div class="header-row">
+      <h3 style="margin:0;">Sketcher</h3>
+      <button id="themeToggle" title="Switch to day mode">☾</button>
+    </div>
+    <div id="status" style="margin-top:8px;">loading solver…</div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="cad">CAD</button>
+    <button class="tab" data-tab="design">Design</button>
+  </div>
+
+  <div class="tab-pane" data-tab="cad">
+  <div class="panel-section">
+    <h4>View</h4>
+    <label class="inline"><input type="checkbox" id="gridToggle" checked> Grid</label>
+    <label class="inline">spacing <input type="number" id="gridSize" class="num" value="50" min="1" step="1"></label>
+    <label class="inline"><input type="checkbox" id="snapToggle"> Snap to grid</label>
+    <label class="inline"><input type="checkbox" id="dimsToggle"> Show dimensions</label>
+    <label class="inline"><input type="checkbox" id="ptsToggle" checked> Show points</label>
+    <div class="row" style="margin-top:6px;">
+      <button id="zoomFit">Fit</button>
+      <button id="recenter" title="Pan to centroid (keep zoom)">Recenter</button>
+      <button id="zoomReset">Reset</button>
+    </div>
+    <div style="font-size:10px;color:#8a93a6;margin-top:6px;line-height:1.4;">2-finger drag / wheel = pan<br>Pinch / Cmd+wheel = zoom<br>Space+drag = zoom (up=in)<br>Shift+drag, middle-mouse = pan</div>
+  </div>
+
+  <div class="panel-section">
+    <h4>Tool</h4>
+    <div class="btnrow">
+      <button data-tool="select" class="active">Select</button>
+      <button data-tool="point">Point</button>
+      <button data-tool="line">Line</button>
+      <button data-tool="rect" title="Rectangle (drag corner to corner)">Rect</button>
+      <button data-tool="circle" title="Circle (drag center to radius)">Circle</button>
+      <button data-tool="ruler" title="Construction ruler. Second click snaps to 15° (Shift = free)">Ruler</button>
+      <button data-tool="cut" title="Cut a segment to split the polyline at the click point">Cut</button>
+    </div>
+
+    <h4>Constraint <span style="color:#8a93a6;text-transform:none;letter-spacing:0;font-weight:normal;font-size:10px;">(needs valid selection)</span></h4>
+    <div class="btnrow">
+      <button data-c="fix">🔒 Fix</button>
+      <button data-c="coincident">Coincident</button>
+      <button data-c="horizontal">Horizontal</button>
+      <button data-c="vertical">Vertical</button>
+      <button data-c="parallel">Parallel</button>
+      <button data-c="perpendicular">Perpendicular</button>
+      <button data-c="distance">Distance…</button>
+      <button data-c="length">Length…</button>
+    </div>
+
+    <div class="row" style="margin-top:8px;">
+      <button id="solve">Solve</button>
+      <button id="delete" class="danger">Delete sel</button>
+      <button id="clear" class="danger">Clear all</button>
+    </div>
+  </div>
+
+  <div class="panel-section scroll">
+    <h4>Tree</h4>
+    <div class="tree" id="tree"></div>
+  </div>
+
+  <div class="panel-section">
+    <h4>Log</h4>
+    <div class="log" id="log"></div>
+  </div>
+  </div><!-- /tab-pane cad -->
+
+  <div class="tab-pane" data-tab="design" hidden>
+    <div class="panel-section scroll">
+      <h4>Polyline style</h4>
+      <div id="designBody"></div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+const hintEl = document.getElementById('hint');
+const statusEl = document.getElementById('status');
+const logEl = document.getElementById('log');
+const treeEl = document.getElementById('tree');
+const svg = document.getElementById('svg');
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function log(...args) {
+  const s = args.map(a => typeof a === 'string' ? a : JSON.stringify(a)).join(' ');
+  logEl.textContent = (s + '\n' + logEl.textContent).slice(0, 4000);
+}
+function setStatus(msg, kind='') { statusEl.textContent = msg; statusEl.className = kind; }
+
+// ---------- model ----------
+let nextNum = 1;
+const nid = (prefix) => prefix + (nextNum++);
+
+class Point {
+  constructor(x, y) { this.id = nid('P'); this.x = x; this.y = y; this.fixed = false; this.flash = 0; }
+  label() { return `${this.id}  (${this.x.toFixed(0)}, ${this.y.toFixed(0)})${this.fixed ? '  🔒' : ''}`; }
+  toPrim() { return { id: this.id, type: 'point', x: this.x, y: this.y, fixed: this.fixed }; }
+}
+class Segment {
+  constructor(polyline, idx) { this.polyline = polyline; this.idx = idx; }
+  get id() { return `${this.polyline.id}s${this.idx}`; }
+  get p1() { return this.polyline.pts[this.idx]; }
+  get p2() { return this.polyline.pts[(this.idx + 1) % this.polyline.pts.length]; }
+  label() { return `seg ${this.idx + 1}  ${this.p1.id}→${this.p2.id}`; }
+  mid() { return { x: (this.p1.x + this.p2.x) / 2, y: (this.p1.y + this.p2.y) / 2 }; }
+  toPrim() { return { id: this.id, type: 'line', p1_id: this.p1.id, p2_id: this.p2.id }; }
+}
+class Polyline {
+  constructor(pts = [], closed = false) {
+    this.id = nid('PL');
+    this.kind = 'polyline'; // or 'ruler' for construction geometry
+    this.pts = pts;
+    this.closed = closed;
+    this.fill = null;     // hex color or null
+    this.stroke = null;   // hex color or null = default
+    this._segs = null;
+  }
+  invalidate() { this._segs = null; }
+  segments() {
+    if (this._segs) return this._segs;
+    const out = [];
+    const n = this.pts.length;
+    const stop = this.closed && n >= 3 ? n : n - 1;
+    for (let i = 0; i < stop; i++) out.push(new Segment(this, i));
+    this._segs = out;
+    return out;
+  }
+  label() { return `${this.id}  (${this.pts.length} pts${this.closed ? ', closed' : ''})`; }
+  perimeter() {
+    let p = 0;
+    for (const s of this.segments()) p += Math.hypot(s.p2.x - s.p1.x, s.p2.y - s.p1.y);
+    return p;
+  }
+  area() {
+    if (!this.closed || this.pts.length < 3) return 0;
+    let s = 0;
+    for (let i = 0; i < this.pts.length; i++) {
+      const a = this.pts[i], b = this.pts[(i + 1) % this.pts.length];
+      s += a.x * b.y - b.x * a.y;
+    }
+    return Math.abs(s) / 2;
+  }
+  pathD() {
+    if (this.pts.length === 0) return '';
+    const parts = [`M ${this.pts[0].x} ${this.pts[0].y}`];
+    for (let i = 1; i < this.pts.length; i++) parts.push(`L ${this.pts[i].x} ${this.pts[i].y}`);
+    if (this.closed) parts.push('Z');
+    return parts.join(' ');
+  }
+}
+function makeRuler(p1, p2) {
+  const r = new Polyline([p1, p2], false);
+  r.id = 'R' + (nextNum++);
+  r.kind = 'ruler';
+  p1.rulerEndpoint = true;
+  p2.rulerEndpoint = true;
+  return r;
+}
+
+class Circle {
+  constructor(center, radius) {
+    this.id = 'C' + (nextNum++);
+    this.center = center; // shared Point reference
+    this.radius = radius;
+    this.fill = null;
+    this.stroke = null;
+  }
+  label() { return `${this.id}  center=${this.center.id}, r=${this.radius.toFixed(0)}`; }
+}
+class Constraint {
+  constructor(kind, refs, params = {}) { this.id = nid('C'); this.kind = kind; this.refs = refs; this.params = params; }
+  label() {
+    const r = this.refs.map(e => e.id).join(',');
+    if (this.kind === 'p2p_distance')      return `dist(${r}) = ${this.params.distance}`;
+    if (this.kind === 'p2p_coincident')    return `coincident(${r})`;
+    if (this.kind === 'horizontal')        return `horizontal(${r})`;
+    if (this.kind === 'vertical')          return `vertical(${r})`;
+    if (this.kind === 'parallel')          return `parallel(${r})`;
+    if (this.kind === 'perpendicular')     return `perp(${r})`;
+    if (this.kind === 'point_on_line_pl')  return `on(${this.refs[0].id} ∈ ${this.refs[1].polyline?.id || this.refs[1].id})`;
+    return `${this.kind}(${r})`;
+  }
+  toPrim() {
+    const base = { id: this.id, type: this.kind };
+    if (this.kind === 'p2p_distance')   return { ...base, p1_id: this.refs[0].id, p2_id: this.refs[1].id, distance: this.params.distance, driving: true };
+    if (this.kind === 'p2p_coincident') return { ...base, p1_id: this.refs[0].id, p2_id: this.refs[1].id };
+    if (this.kind === 'horizontal') return { ...base, type: 'horizontal_l', l_id: this.refs[0].id };
+    if (this.kind === 'vertical')   return { ...base, type: 'vertical_l',   l_id: this.refs[0].id };
+    if (this.kind === 'parallel')      return { ...base, type: 'parallel',        l1_id: this.refs[0].id, l2_id: this.refs[1].id };
+    if (this.kind === 'perpendicular') return { ...base, type: 'perpendicular_ll', l1_id: this.refs[0].id, l2_id: this.refs[1].id };
+    if (this.kind === 'point_on_line_pl') return { ...base, type: 'point_on_line_pl', p_id: this.refs[0].id, l_id: this.refs[1].id };
+    return null;
+  }
+}
+
+const sketch = {
+  points: [], polylines: [], circles: [], constraints: [],
+  selection: new Set(),
+};
+
+// ---------- view + grid ----------
+const BASE_W = 800, BASE_H = 600;
+const view = { x: 0, y: 0, w: BASE_W, h: BASE_H };
+const gridConfig = { show: true, size: 50, snap: false };
+const dimsConfig = { show: false };
+const displayConfig = { showPoints: true };
+let zoomBadgeFlashTimer = null;
+function applyView() {
+  // Always match viewBox aspect to actual canvas aspect so 1px-on-screen == same
+  // world distance in x and y. Without this, preserveAspectRatio letterboxes and
+  // pan/zoom math (which assumes viewBox fills the rect) goes wrong at off-aspect sizes.
+  const r = svg.getBoundingClientRect();
+  if (r.width > 0 && r.height > 0) {
+    view.h = view.w * (r.height / r.width);
+  }
+  svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
+  const badge = document.getElementById('zoomBadge');
+  if (badge) {
+    const pct = (BASE_W / view.w) * 100;
+    badge.textContent = pct >= 10 ? `${pct.toFixed(0)}%` : `${pct.toFixed(1)}%`;
+    badge.classList.add('flash');
+    clearTimeout(zoomBadgeFlashTimer);
+    zoomBadgeFlashTimer = setTimeout(() => badge.classList.remove('flash'), 500);
+  }
+}
+function snap(v) { return gridConfig.snap ? Math.round(v / gridConfig.size) * gridConfig.size : v; }
+function snapPt(x, y) { return { x: snap(x), y: snap(y) }; }
+function clearAll() { sketch.points = []; sketch.polylines = []; sketch.circles = []; sketch.constraints = []; sketch.selection.clear(); pendingPoly = null; render(); }
+
+// ---------- selection ----------
+function toggleSel(e) {
+  if (sketch.selection.has(e)) sketch.selection.delete(e);
+  else sketch.selection.add(e);
+  render();
+}
+function clearSel() { sketch.selection.clear(); render(); }
+
+function selPts()       { return [...sketch.selection].filter(e => e instanceof Point); }
+function selSegments()  { return [...sketch.selection].filter(e => e instanceof Segment); }
+function selPolylines() { return [...sketch.selection].filter(e => e instanceof Polyline); }
+
+function applicable() {
+  const pts = selPts(), segs = selSegments();
+  const out = new Set();
+  if (pts.length >= 1) out.add('fix');
+  if (pts.length === 2 && segs.length === 0) { out.add('coincident'); out.add('distance'); }
+  if (segs.length === 1 && pts.length === 0) { out.add('horizontal'); out.add('vertical'); out.add('length'); }
+  if (segs.length === 2 && pts.length === 0) { out.add('parallel'); out.add('perpendicular'); }
+  return out;
+}
+
+// ---------- rendering ----------
+function svgEl(tag, attrs = {}) {
+  const e = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  return e;
+}
+
+function render() {
+  // canvas
+  svg.innerHTML = '';
+  renderGrid();
+  // World-units-per-screen-pixel for sizing hit areas + visible points to screen px.
+  const r = svg.getBoundingClientRect();
+  const ppu = r.width > 0 ? view.w / r.width : 1;
+  const ptR    = 5 * ppu;   // visible point radius (~5 screen px)
+  const ptHitR = 14 * ppu;  // generous click target around each point
+  const segHitPx = 14;       // hit-area stroke width in screen pixels (non-scaling)
+
+  // Rulers render entirely separately (with tick marks + length label, no fill, no
+  // hit-area — they share Polyline structure for the solver, but UX-wise they're
+  // construction overlays).
+  for (const pl of sketch.polylines) {
+    if (pl.kind === 'ruler') renderRuler(pl, ppu);
+  }
+
+  // Each polyline gets a <g class="pl-group"> so a single hover lights up the whole shape.
+  // Click anywhere in the group → select the polyline as a whole.
+  // Shift+click on a segment → select just that segment (for per-segment constraints).
+  for (const pl of sketch.polylines) {
+    if (pl.kind === 'ruler') continue; // already rendered above
+    const polySelected = sketch.selection.has(pl);
+    const g = svgEl('g', { class: 'pl-group' });
+    g.dataset.id = pl.id;
+
+    // Always render an interior path for closed polylines so the inside is hoverable
+    // and clickable — even with no user fill set. Without a fill, the path is fully
+    // transparent but still catches pointer events (pointer-events:fill).
+    if (pl.closed && pl.pts.length >= 3) {
+      const hasFill = !!pl.fill;
+      const fillEl = svgEl('path', {
+        d: pl.pathD(),
+        fill: hasFill ? pl.fill : 'transparent',
+        'fill-opacity': hasFill ? 0.35 : 1,
+        stroke: 'none',
+        class: 'pl-fill' + (hasFill ? '' : ' empty'),
+        cursor: 'pointer',
+        'pointer-events': 'fill',
+      });
+      fillEl.addEventListener('click', (e) => {
+        if (tool !== 'select' && activeTab !== 'design') return;
+        e.stopPropagation();
+        if (activeTab === 'design') { sketch.selection.clear(); sketch.selection.add(pl); render(); }
+        else toggleSel(pl);
+      });
+      g.appendChild(fillEl);
+    }
+
+    for (const s of pl.segments()) {
+      const segSelected = sketch.selection.has(s);
+      // Wide invisible hit-area line.
+      const hit = svgEl('line', {
+        x1: s.p1.x, y1: s.p1.y, x2: s.p2.x, y2: s.p2.y,
+        class: 'hit',
+        stroke: 'transparent',
+        'stroke-width': segHitPx,
+        'vector-effect': 'non-scaling-stroke',
+        cursor: 'pointer',
+      });
+      hit.addEventListener('click', (e) => {
+        if (tool === 'cut') {
+          e.stopPropagation();
+          const w = svgPoint(e);
+          cutSegment(s, w.x, w.y);
+          return;
+        }
+        if (tool !== 'select' && activeTab !== 'design') return;
+        e.stopPropagation();
+        if (activeTab === 'design') { sketch.selection.clear(); sketch.selection.add(pl); render(); return; }
+        // CAD: plain click picks the SEGMENT (for per-segment constraints).
+        // Shift+click escalates to the parent polyline.
+        toggleSel(e.shiftKey ? pl : s);
+      });
+      g.appendChild(hit);
+      // Visible thin line on top.
+      const el = svgEl('line', {
+        x1: s.p1.x, y1: s.p1.y, x2: s.p2.x, y2: s.p2.y,
+        class: 'seg' + (segSelected || polySelected ? ' sel' : ''),
+        'vector-effect': 'non-scaling-stroke',
+        'pointer-events': 'none',
+      });
+      if (pl.stroke) el.setAttribute('stroke', pl.stroke);
+      g.appendChild(el);
+    }
+
+    svg.appendChild(g);
+  }
+  // pending polyline preview (the in-progress line tool drawing)
+  if (pendingPoly && pendingPoly.pts.length >= 1) {
+    const last = pendingPoly.pts[pendingPoly.pts.length - 1];
+    const ghost = svgEl('line', {
+      x1: last.x, y1: last.y,
+      x2: pendingCursor.x, y2: pendingCursor.y,
+      stroke: pendingCloseHint ? '#f59e0b' : '#6ee7b7',
+      'stroke-dasharray': '4 4', 'stroke-width': 1.5,
+      'pointer-events': 'none', opacity: 0.8,
+    });
+    svg.appendChild(ghost);
+    if (pendingCloseHint) {
+      const p0 = pendingPoly.pts[0];
+      const ring = svgEl('circle', {
+        cx: p0.x, cy: p0.y, r: 12,
+        fill: 'none', stroke: '#f59e0b', 'stroke-width': 1.5,
+        'stroke-dasharray': '3 3',
+        'vector-effect': 'non-scaling-stroke',
+        'pointer-events': 'none',
+      });
+      svg.appendChild(ring);
+      const lbl = svgEl('text', {
+        x: p0.x + 16, y: p0.y - 10, class: 'marker', fill: '#f59e0b',
+        'pointer-events': 'none',
+      });
+      lbl.textContent = 'close';
+      svg.appendChild(lbl);
+    }
+  }
+  // Pending ruler preview while the user picks the second endpoint.
+  if (pendingRulerStart) {
+    const a = pendingRulerStart;
+    const ghostP = lastShiftHeld
+      ? pendingCursor
+      : (() => {
+          const sn = snapAngle15(a.x, a.y, pendingCursor.x, pendingCursor.y);
+          return { x: sn.x, y: sn.y };
+        })();
+    svg.appendChild(svgEl('line', {
+      x1: a.x, y1: a.y, x2: ghostP.x, y2: ghostP.y,
+      stroke: 'var(--accent)',
+      'stroke-dasharray': '6 4', 'stroke-width': 1.5,
+      'vector-effect': 'non-scaling-stroke',
+      'pointer-events': 'none', opacity: 0.85,
+    }));
+    const dx = ghostP.x - a.x, dy = ghostP.y - a.y;
+    const ang = Math.atan2(dy, dx) * 180 / Math.PI;
+    const lbl = svgEl('text', {
+      x: ghostP.x, y: ghostP.y - 8 * ppu,
+      class: 'marker',
+      fill: 'var(--accent)',
+      'pointer-events': 'none',
+      'text-anchor': 'middle',
+    });
+    lbl.textContent = `${Math.hypot(dx,dy).toFixed(0)} · ${ang.toFixed(1)}°${lastShiftHeld ? ' (free)' : ''}`;
+    svg.appendChild(lbl);
+  }
+  // Standalone shapes: circles
+  for (const c of sketch.circles) {
+    const el = svgEl('circle', {
+      cx: c.center.x, cy: c.center.y, r: c.radius,
+      class: 'shape-circle' + (sketch.selection.has(c) ? ' sel' : ''),
+      'vector-effect': 'non-scaling-stroke',
+    });
+    if (c.fill) { el.setAttribute('fill', c.fill); el.setAttribute('fill-opacity', '0.35'); }
+    if (c.stroke) el.setAttribute('stroke', c.stroke);
+    el.addEventListener('click', (ev) => {
+      if (tool !== 'select' && activeTab !== 'design') return;
+      ev.stopPropagation();
+      toggleSel(c);
+    });
+    svg.appendChild(el);
+    // Clickable radius dimension — engineering style: dashed leader from center to edge,
+    // with "R<value>" label that opens the inline dim editor on click.
+    if (activeTab !== 'design') {
+      const ang = -Math.PI / 4; // upper-right
+      const ex = c.center.x + Math.cos(ang) * c.radius;
+      const ey = c.center.y + Math.sin(ang) * c.radius;
+      svg.appendChild(svgEl('line', {
+        x1: c.center.x, y1: c.center.y, x2: ex, y2: ey,
+        class: 'circle-radius-line',
+        'vector-effect': 'non-scaling-stroke',
+        'pointer-events': 'none',
+      }));
+      const lx = (c.center.x + ex) / 2;
+      const ly = (c.center.y + ey) / 2;
+      const txt = svgEl('text', {
+        x: lx, y: ly,
+        class: 'marker dim circle-radius-label',
+        'text-anchor': 'middle',
+        'dominant-baseline': 'middle',
+        'font-size': 11 * ppu,
+      });
+      txt.textContent = `R${c.radius.toFixed(0)}`;
+      txt.addEventListener('click', (ev) => {
+        if (tool !== 'select') return;
+        ev.stopPropagation();
+        const ctm = svg.getScreenCTM();
+        const wrap = document.getElementById('canvasWrap').getBoundingClientRect();
+        showDimEditor(c, lx * ctm.a + ctm.e - wrap.left, ly * ctm.d + ctm.f - wrap.top);
+      });
+      svg.appendChild(txt);
+    }
+  }
+  // Pending rectangle (drag-to-create preview)
+  if (pendingRect) {
+    const x0 = Math.min(pendingRect.startX, pendingRect.x);
+    const y0 = Math.min(pendingRect.startY, pendingRect.y);
+    const wRect = Math.abs(pendingRect.x - pendingRect.startX);
+    const hRect = Math.abs(pendingRect.y - pendingRect.startY);
+    svg.appendChild(svgEl('rect', {
+      x: x0, y: y0, width: wRect, height: hRect,
+      fill: 'none', stroke: 'var(--accent)',
+      'stroke-dasharray': '5 4',
+      'stroke-width': 1.5,
+      'vector-effect': 'non-scaling-stroke',
+      'pointer-events': 'none',
+    }));
+  }
+  // Pending circle preview
+  if (pendingCircle) {
+    const cR = Math.hypot(pendingCircle.x - pendingCircle.cx, pendingCircle.y - pendingCircle.cy);
+    svg.appendChild(svgEl('circle', {
+      cx: pendingCircle.cx, cy: pendingCircle.cy, r: cR,
+      fill: 'none', stroke: 'var(--accent)',
+      'stroke-dasharray': '5 4',
+      'stroke-width': 1.5,
+      'vector-effect': 'non-scaling-stroke',
+      'pointer-events': 'none',
+    }));
+    // Center marker
+    svg.appendChild(svgEl('circle', {
+      cx: pendingCircle.cx, cy: pendingCircle.cy, r: 4 * ppu,
+      fill: 'var(--accent)', stroke: 'none',
+      'pointer-events': 'none',
+    }));
+  }
+  // Laser cut path (bright red, glowing) while the user is dragging the cut tool.
+  if (pendingCut) {
+    svg.appendChild(svgEl('line', {
+      x1: pendingCut.startX, y1: pendingCut.startY,
+      x2: pendingCut.x,      y2: pendingCut.y,
+      class: 'laser-cut',
+      'vector-effect': 'non-scaling-stroke',
+      'pointer-events': 'none',
+    }));
+    svg.appendChild(svgEl('circle', {
+      cx: pendingCut.x, cy: pendingCut.y,
+      r: 4 * ppu,
+      class: 'laser-tip',
+      'pointer-events': 'none',
+    }));
+  }
+  // Marquee selection: arrow-shaped polygon pointing at the cursor (so the tip can
+  // squeeze into tight spots). Selection logic uses point-in-polygon, not a bbox.
+  if (marquee && marquee.moved) {
+    const poly = arrowPolyPoints(marquee.startX, marquee.startY, marquee.x, marquee.y);
+    if (poly) {
+      const crossing = marquee.x < marquee.startX;
+      svg.appendChild(svgEl('polygon', {
+        points: poly.map(p => p.join(',')).join(' '),
+        class: 'marquee' + (crossing ? ' crossing' : ''),
+        'vector-effect': 'non-scaling-stroke',
+      }));
+    }
+  }
+  // constraint markers (under points)
+  for (const c of sketch.constraints) renderMarker(c);
+  if (dimsConfig.show) renderLineDims();
+  // points
+  for (const p of sketch.points) {
+    // Hide ruler endpoints on the Design tab — rulers are CAD-only construction.
+    if (activeTab === 'design' && p.rulerEndpoint) continue;
+    // Display-points toggle hides the visible dot but keeps the hit area, so points
+    // are still findable + selectable (you'll see the hover-ring when near one).
+    const visible = displayConfig.showPoints || p.rulerEndpoint;
+    if (p.flash > 0) {
+      const haloR = (5 + (p.flash / 600) * 18) * ppu;
+      svg.appendChild(svgEl('circle', { cx: p.x, cy: p.y, r: haloR, class: 'halo', 'stroke-width': 2 * ppu, opacity: p.flash / 600 }));
+    }
+    // Hit area — comes first so the sibling-combinator hover rules apply to the elements after it.
+    const hit = svgEl('circle', { cx: p.x, cy: p.y, r: ptHitR, class: 'hit', fill: 'transparent', stroke: 'none', cursor: 'grab' });
+    hit.addEventListener('mousedown', (e) => startDrag(e, p));
+    hit.addEventListener('click', (e) => {
+      if (tool !== 'select') return;
+      e.stopPropagation();
+      if (!dragJustHappened) toggleSel(p);
+    });
+    svg.appendChild(hit);
+    // Hover ring — visible only when its sibling .hit is hovered (CSS).
+    svg.appendChild(svgEl('circle', {
+      cx: p.x, cy: p.y, r: ptHitR,
+      class: 'pt-hover-ring',
+      'vector-effect': 'non-scaling-stroke',
+      'stroke-width': 1.5,
+    }));
+    if (!visible) continue;
+    let cls = 'pt';
+    if (sketch.selection.has(p)) cls += ' sel';
+    if (p.fixed) cls += ' fixed';
+    if (p.rulerEndpoint) cls += ' ruler-end';
+    const el = svgEl('circle', { cx: p.x, cy: p.y, r: ptR, class: cls, 'pointer-events': 'none' });
+    el.setAttribute('stroke-width', 1.5 * ppu);
+    svg.appendChild(el);
+  }
+  renderTree();
+  updateHint();
+  updateButtons();
+}
+
+function renderGrid() {
+  if (!gridConfig.show) return;
+  const r = svg.getBoundingClientRect();
+  const screenW = r.width || BASE_W;
+  const screenH = r.height || BASE_H;
+  if (view.w <= 0 || view.h <= 0) return;
+  const ppu = screenW / view.w; // pixels per world unit (uniform now that aspect is matched)
+  // Pick an effective grid spacing so cells are roughly 12–120 px on screen, no matter the zoom.
+  let gs = gridConfig.size;
+  // Step UP (×5, ×2, ×5, ×2 …) when zoomed out: 50 → 100 → 500 → 1000 → 5000 …
+  let safety = 0;
+  while (gs * ppu < 12 && safety++ < 30) gs *= (safety % 2 === 1 ? 2 : 5);
+  // Step DOWN when zoomed in.
+  safety = 0;
+  while (gs * ppu > 120 && safety++ < 30) gs /= (safety % 2 === 1 ? 2 : 5);
+  if (!Number.isFinite(gs) || gs <= 0) return;
+
+  const pad = gs;
+  const x0 = Math.floor((view.x - pad) / gs) * gs;
+  const y0 = Math.floor((view.y - pad) / gs) * gs;
+  const x1 = view.x + view.w + pad;
+  const y1 = view.y + view.h + pad;
+  // Hard cap so a pathological state never floods the DOM with thousands of lines.
+  const cols = Math.ceil((x1 - x0) / gs);
+  const rows = Math.ceil((y1 - y0) / gs);
+  if (cols + rows > 600) return;
+
+  const g = svgEl('g', { 'pointer-events': 'none' });
+  for (let x = x0; x <= x1 + gs * 0.5; x += gs) {
+    const isAxis = Math.abs(x) < gs * 0.001;
+    g.appendChild(svgEl('line', {
+      x1: x, y1: y0, x2: x, y2: y1,
+      class: isAxis ? 'grid-axis' : 'grid-minor',
+      'stroke-width': isAxis ? 1.2 : 0.5,
+      'vector-effect': 'non-scaling-stroke',
+    }));
+  }
+  for (let y = y0; y <= y1 + gs * 0.5; y += gs) {
+    const isAxis = Math.abs(y) < gs * 0.001;
+    g.appendChild(svgEl('line', {
+      x1: x0, y1: y, x2: x1, y2: y,
+      class: isAxis ? 'grid-axis' : 'grid-minor',
+      'stroke-width': isAxis ? 1.2 : 0.5,
+      'vector-effect': 'non-scaling-stroke',
+    }));
+  }
+  svg.appendChild(g);
+}
+
+function renderMarker(c) {
+  if (c.kind === 'horizontal') {
+    const m = c.refs[0].mid();
+    svg.appendChild(textMarker(m.x + 6, m.y - 6, '—'));
+  } else if (c.kind === 'vertical') {
+    const m = c.refs[0].mid();
+    svg.appendChild(textMarker(m.x + 6, m.y - 6, '|'));
+  } else if (c.kind === 'parallel') {
+    for (const ln of c.refs) {
+      const m = ln.mid();
+      svg.appendChild(textMarker(m.x + 6, m.y - 6, '∥'));
+    }
+  } else if (c.kind === 'perpendicular') {
+    for (const ln of c.refs) {
+      const m = ln.mid();
+      svg.appendChild(textMarker(m.x + 6, m.y - 6, '⊥'));
+    }
+  } else if (c.kind === 'p2p_distance') {
+    drawEngineeringDim(c.refs[0], c.refs[1], c.params.distance, true, c);
+  } else if (c.kind === 'p2p_coincident') {
+    const a = c.refs[0];
+    svg.appendChild(svgEl('circle', { cx: a.x, cy: a.y, r: 9, class: 'coinmark' }));
+  }
+}
+function renderLineDims() {
+  // Skip segments whose endpoints already have a driving distance constraint.
+  const driven = new Set();
+  for (const c of sketch.constraints) {
+    if (c.kind === 'p2p_distance') {
+      const a = c.refs[0].id, b = c.refs[1].id;
+      driven.add(a < b ? `${a}|${b}` : `${b}|${a}`);
+    }
+  }
+  for (const pl of sketch.polylines) {
+    for (const s of pl.segments()) {
+      const a = s.p1.id, b = s.p2.id;
+      const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+      if (driven.has(key)) continue;
+      const dx = s.p2.x - s.p1.x, dy = s.p2.y - s.p1.y;
+      const len = Math.hypot(dx, dy);
+      const mx = (s.p1.x + s.p2.x) / 2, my = (s.p1.y + s.p2.y) / 2;
+      const norm = len > 0.001 ? { x: -dy / len, y: dx / len } : { x: 0, y: -1 };
+      const off = 10 * (view.w / BASE_W);
+      svg.appendChild(textMarker(mx + norm.x * off, my + norm.y * off, len.toFixed(0), 'measured'));
+    }
+  }
+}
+
+function textMarker(x, y, text, extra = '') {
+  const t = svgEl('text', { x, y, class: 'marker' + (extra ? ' ' + extra : ''), 'text-anchor': 'middle' });
+  t.textContent = text;
+  return t;
+}
+
+// Engineering-style dimension between two points: extension lines + dimension line
+// + arrowheads + value. If `constraint` is provided, the value is clickable to edit.
+function drawEngineeringDim(a, b, value, driving, constraint) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 0.001) return;
+  const ux = dx / len, uy = dy / len;       // along
+  const nx = -uy,      ny = ux;             // perpendicular (left of A→B)
+  const ppu = (svg.getBoundingClientRect().width > 0) ? view.w / svg.getBoundingClientRect().width : 1;
+  const off    = 22 * ppu;   // perpendicular offset of the dimension line from the geometry
+  const tickLn = 6  * ppu;   // small lip past the dim line on each extension line
+  const arrow  = 8  * ppu;   // arrowhead length
+  const arrowW = 3  * ppu;   // arrowhead half-width
+  const txtSize= 11 * ppu;
+  const ax = a.x + nx * off, ay = a.y + ny * off;
+  const bx = b.x + nx * off, by = b.y + ny * off;
+  // Extension lines: from each geometry point to slightly past the dim line.
+  const exA1x = a.x + nx * (off * 0.15), exA1y = a.y + ny * (off * 0.15);
+  const exA2x = a.x + nx * (off + tickLn), exA2y = a.y + ny * (off + tickLn);
+  const exB1x = b.x + nx * (off * 0.15), exB1y = b.y + ny * (off * 0.15);
+  const exB2x = b.x + nx * (off + tickLn), exB2y = b.y + ny * (off + tickLn);
+  const dimClass = driving ? 'dim driving' : 'dim measured';
+  const g = svgEl('g', { class: dimClass, 'pointer-events': 'none' });
+  g.appendChild(svgEl('line', { x1: exA1x, y1: exA1y, x2: exA2x, y2: exA2y, class: 'dim-ext', 'vector-effect': 'non-scaling-stroke' }));
+  g.appendChild(svgEl('line', { x1: exB1x, y1: exB1y, x2: exB2x, y2: exB2y, class: 'dim-ext', 'vector-effect': 'non-scaling-stroke' }));
+  // Dimension line (between the two extension caps, with arrowheads inset).
+  const inset = arrow;
+  const dx1 = ax + ux * inset, dy1 = ay + uy * inset;
+  const dx2 = bx - ux * inset, dy2 = by - uy * inset;
+  g.appendChild(svgEl('line', { x1: dx1, y1: dy1, x2: dx2, y2: dy2, class: 'dim-line', 'vector-effect': 'non-scaling-stroke' }));
+  // Arrowheads (filled triangles pointing outward).
+  const tri = (tipX, tipY, dirX, dirY) => {
+    const baseX = tipX + dirX * arrow,        baseY = tipY + dirY * arrow;
+    const lX    = baseX + nx * arrowW,        lY    = baseY + ny * arrowW;
+    const rX    = baseX - nx * arrowW,        rY    = baseY - ny * arrowW;
+    return svgEl('polygon', {
+      points: `${tipX},${tipY} ${lX},${lY} ${rX},${rY}`,
+      class: 'dim-arrow',
+    });
+  };
+  // Tip A points back toward A (i.e. opposite to ux/uy).
+  g.appendChild(tri(ax, ay, ux, uy));
+  // Tip B points toward B (along ux/uy).
+  g.appendChild(tri(bx, by, -ux, -uy));
+  // Value text at midpoint, perpendicular-shifted slightly off the dim line for legibility.
+  const tx = (ax + bx) / 2 + nx * 5 * ppu;
+  const ty = (ay + by) / 2 + ny * 5 * ppu;
+  const txt = svgEl('text', {
+    x: tx, y: ty,
+    class: 'dim-value',
+    'text-anchor': 'middle',
+    'dominant-baseline': 'middle',
+    'font-size': txtSize,
+  });
+  // Rotate text so it reads along the dimension line (always upright when possible).
+  let angDeg = Math.atan2(uy, ux) * 180 / Math.PI;
+  if (angDeg > 90 || angDeg < -90) angDeg += 180; // keep right-side-up
+  txt.setAttribute('transform', `rotate(${angDeg} ${tx} ${ty})`);
+  txt.textContent = typeof value === 'number' ? value.toFixed(0) : String(value);
+  if (constraint) {
+    txt.addEventListener('click', (e) => {
+      if (tool !== 'select') return;
+      e.stopPropagation();
+      const ctm = svg.getScreenCTM();
+      const rect = svg.getBoundingClientRect();
+      const screenX = tx * ctm.a + ctm.e - rect.left;
+      const screenY = ty * ctm.d + ctm.f - rect.top;
+      showDimEditor(constraint, screenX, screenY);
+    });
+  }
+  g.appendChild(txt);
+  svg.appendChild(g);
+}
+
+function renderRuler(pl, ppu) {
+  if (pl.pts.length < 2) return;
+  const vis = getRulerVisible(pl);
+  if (!vis) return;
+  const a = pl.pts[0], b = pl.pts[1];
+  const dx = vis.dx, dy = vis.dy;
+  const len = vis.len;
+  const ux = dx / len, uy = dy / len;
+  const nx = -uy, ny = ux;
+  const angDeg = Math.atan2(dy, dx) * 180 / Math.PI;
+  const g = svgEl('g', { class: 'ruler' });
+  g.dataset.id = pl.id;
+  // Hit area now spans the visible clipped extent, not just between anchors.
+  const hit = svgEl('line', {
+    x1: vis.x1, y1: vis.y1, x2: vis.x2, y2: vis.y2,
+    class: 'hit',
+    stroke: 'transparent',
+    'stroke-width': 14,
+    'vector-effect': 'non-scaling-stroke',
+    cursor: 'pointer',
+  });
+  hit.addEventListener('mousedown', (e) => {
+    if (tool !== 'select' || e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || spaceHeld) return;
+    e.stopPropagation();
+    rulerDrag = {
+      ruler: pl,
+      startX: e.clientX, startY: e.clientY,
+      p1Start: { x: pl.pts[0].x, y: pl.pts[0].y },
+      p2Start: { x: pl.pts[1].x, y: pl.pts[1].y },
+      moved: false,
+    };
+  });
+  hit.addEventListener('click', (e) => {
+    if (tool !== 'select' && activeTab !== 'design') return;
+    e.stopPropagation();
+    if (rulerJustDragged) return;
+    toggleSel(pl);
+  });
+  g.appendChild(hit);
+  // Main ruler body — drawn from one visible clip edge to the other.
+  g.appendChild(svgEl('line', {
+    x1: vis.x1, y1: vis.y1, x2: vis.x2, y2: vis.y2,
+    class: 'ruler-line' + (sketch.selection.has(pl) ? ' sel' : ''),
+    'vector-effect': 'non-scaling-stroke',
+    'pointer-events': 'none',
+  }));
+  // Tick marks every grid spacing along the ruler, across the entire visible extent.
+  // Distance from anchor `a` is parameter `d` (positive toward `b`, negative the other way).
+  let ticks = gridConfig.size;
+  const r = svg.getBoundingClientRect();
+  const screenW = r.width || BASE_W;
+  const ppuS = screenW / view.w;
+  let safety = 0;
+  while (ticks * ppuS < 12 && safety++ < 30) ticks *= (safety % 2 === 1 ? 2 : 5);
+  if (Number.isFinite(ticks) && ticks > 0) {
+    const startDist = vis.tMin * len;
+    const endDist   = vis.tMax * len;
+    const major = ticks * 5;
+    const tickLen = 5 * ppu;
+    const firstTick = Math.ceil(startDist / ticks) * ticks;
+    const tickCount = Math.ceil((endDist - firstTick) / ticks) + 1;
+    if (tickCount < 600) {
+      for (let d = firstTick; d <= endDist + 0.001; d += ticks) {
+        const px = a.x + ux * d, py = a.y + uy * d;
+        const isMajor = Math.abs((d / major) - Math.round(d / major)) < 0.001;
+        const isOrigin = Math.abs(d) < ticks * 0.001;
+        const tl = (isMajor ? tickLen * 1.7 : tickLen) * (isOrigin ? 1.5 : 1);
+        g.appendChild(svgEl('line', {
+          x1: px - nx * tl * 0.5, y1: py - ny * tl * 0.5,
+          x2: px + nx * tl * 0.5, y2: py + ny * tl * 0.5,
+          class: 'ruler-tick' + (isMajor ? ' major' : '') + (isOrigin ? ' origin' : ''),
+          'vector-effect': 'non-scaling-stroke',
+          'pointer-events': 'none',
+        }));
+        if (isMajor && !isOrigin) {
+          const lx = px + nx * (tl + 4 * ppu);
+          const ly = py + ny * (tl + 4 * ppu);
+          const t = svgEl('text', {
+            x: lx, y: ly,
+            class: 'ruler-tick-label',
+            'font-size': 9 * ppu,
+            'text-anchor': 'middle',
+            'dominant-baseline': 'middle',
+            'pointer-events': 'none',
+          });
+          t.setAttribute('transform', `rotate(${angDeg} ${lx} ${ly})`);
+          t.textContent = d.toFixed(0);
+          g.appendChild(t);
+        }
+      }
+    }
+  }
+  // Length + angle label at the midpoint between the two anchor points (their distance defines "1 unit" along the ruler).
+  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+  const lx = mx + nx * 18 * ppu, ly = my + ny * 18 * ppu;
+  const lbl = svgEl('text', {
+    x: lx, y: ly,
+    class: 'ruler-label',
+    'font-size': 11 * ppu,
+    'text-anchor': 'middle',
+    'dominant-baseline': 'middle',
+    'pointer-events': 'none',
+  });
+  let labelAng = angDeg;
+  if (labelAng > 90 || labelAng < -90) labelAng += 180;
+  lbl.setAttribute('transform', `rotate(${labelAng} ${lx} ${ly})`);
+  lbl.textContent = `${len.toFixed(0)} · ${angDeg.toFixed(1)}°`;
+  g.appendChild(lbl);
+  svg.appendChild(g);
+}
+
+function renderTree() {
+  treeEl.innerHTML = '';
+  const head = (label) => {
+    const d = document.createElement('div');
+    d.className = 'trow head';
+    d.textContent = label;
+    return d;
+  };
+  const node = (entity, label) => {
+    const d = document.createElement('div');
+    d.className = 'tnode';
+    const row = document.createElement('div');
+    row.className = 'trow' + (sketch.selection.has(entity) ? ' sel' : '');
+    row.textContent = label;
+    row.addEventListener('click', () => toggleSel(entity));
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.textContent = '×';
+    del.title = 'delete';
+    del.addEventListener('click', (e) => { e.stopPropagation(); deleteEntity(entity); });
+    row.appendChild(del);
+    d.appendChild(row);
+    return d;
+  };
+
+  treeEl.appendChild(head(`Points (${sketch.points.length})`));
+  for (const p of sketch.points) treeEl.appendChild(node(p, p.label()));
+
+  treeEl.appendChild(head(`Polylines (${sketch.polylines.length})`));
+  for (const pl of sketch.polylines) {
+    const plNode = node(pl, pl.label());
+    // Show this polyline's segments as nested children
+    const kids = document.createElement('div');
+    kids.className = 'tchildren';
+    for (const s of pl.segments()) {
+      const srow = document.createElement('div');
+      srow.className = 'trow' + (sketch.selection.has(s) ? ' sel' : '');
+      srow.textContent = s.label();
+      srow.addEventListener('click', (e) => { e.stopPropagation(); toggleSel(s); });
+      kids.appendChild(srow);
+    }
+    if (pl.closed) {
+      const info = document.createElement('div');
+      info.className = 'trow';
+      info.style.color = '#8a93a6';
+      info.style.fontSize = '11px';
+      info.textContent = `area ≈ ${pl.area().toFixed(0)}, perim ≈ ${pl.perimeter().toFixed(0)}`;
+      kids.appendChild(info);
+    }
+    plNode.appendChild(kids);
+    treeEl.appendChild(plNode);
+  }
+
+  if (sketch.circles.length > 0) {
+    treeEl.appendChild(head(`Circles (${sketch.circles.length})`));
+    for (const c of sketch.circles) treeEl.appendChild(node(c, c.label()));
+  }
+
+  treeEl.appendChild(head(`Constraints (${sketch.constraints.length})`));
+  for (const c of sketch.constraints) treeEl.appendChild(node(c, c.label()));
+}
+
+function updateHint() {
+  // Design tab has its own short, contextual hint; CAD-tool tips don't apply.
+  if (activeTab === 'design') {
+    hintEl.className = '';
+    const pls = selPolylines();
+    if (pls.length === 0) {
+      hintEl.textContent = 'Design — hover a polyline to highlight, click to style it.';
+    } else if (pls.length === 1) {
+      hintEl.textContent = `Design — styling ${pls[0].id}. Pick fill / stroke on the right.`;
+    } else {
+      hintEl.textContent = `Design — styling ${pls.length} polylines. Pick fill / stroke on the right.`;
+    }
+    return;
+  }
+  const sel = [...sketch.selection];
+  if (sel.length === 0) {
+    const tips = {
+      select: 'Click a segment to select it; Shift+click for the whole polyline; click polygon interior for whole shape; drag points to move.',
+      point:  'Click empty space to drop a point. Snaps onto rulers if you click near one.',
+      line:   'Click to start a polyline; each click extends. Click first point to close. Esc / dbl-click to end.',
+      rect:   'Drag corner to corner to place a closed rectangle.',
+      circle: 'Drag from center to edge to place a circle.',
+      ruler:  'Click to set first endpoint, then move (15° snap; Shift = free) and click again to drop the ruler.',
+      cut:    'Drag a laser line — anything it crosses gets sliced. Click a segment for a single-point split.',
+    };
+    hintEl.className = '';
+    hintEl.textContent = `Tool: ${tool}. ${tips[tool] || ''}`;
+  } else {
+    const pts = selPts(), segs = selSegments(), pls = selPolylines();
+    const apply = [...applicable()];
+    const parts = [
+      pts.length && `${pts.length} pt${pts.length>1?'s':''}`,
+      segs.length && `${segs.length} seg${segs.length>1?'s':''}`,
+      pls.length && `${pls.length} polyline${pls.length>1?'s':''}`,
+    ].filter(Boolean);
+    const desc = parts.join(', ');
+    if (apply.length) {
+      hintEl.className = '';
+      hintEl.textContent = `Selected: ${desc}.  Available: ${apply.join(', ')}.`;
+    } else {
+      hintEl.className = 'warn';
+      hintEl.textContent = `Selected: ${desc}.  No constraint fits — try 2 points, 1 segment, or 2 segments.`;
+    }
+  }
+}
+
+function updateButtons() {
+  const ok = applicable();
+  for (const b of document.querySelectorAll('button[data-c]')) {
+    b.disabled = !ok.has(b.dataset.c);
+  }
+  const hasSel = sketch.selection.size > 0;
+  document.getElementById('delete').disabled = !hasSel;
+}
+
+// ---------- input ----------
+let tool = 'select';
+let pendingPoly = null;          // Polyline being drawn by the line tool, or null
+let pendingCursor = { x: 0, y: 0 }; // last known cursor in world coords for preview rendering
+let pendingCloseHint = false;     // true when the cursor is snapped to the start point (close-on-click)
+let pendingRulerStart = null;     // first endpoint of a ruler being drawn, or null
+let lastShiftHeld = false;        // tracked from mousemove for live ruler-angle preview
+
+const TOOL_GLYPHS = { select: '◰', point: '●', line: '╱', rect: '▭', circle: '◯', ruler: '📏', cut: '✂' };
+function setTool(name) {
+  tool = name;
+  document.body.dataset.tool = name;
+  finishPendingPoly(false);
+  if (pendingRulerStart) {
+    sketch.points = sketch.points.filter(p => p !== pendingRulerStart);
+    pendingRulerStart = null;
+  }
+  pendingRect = null;
+  pendingCircle = null;
+  pendingCut = null;
+  document.querySelectorAll('button[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === name));
+  const icon = document.getElementById('trActiveIcon');
+  if (icon) icon.textContent = TOOL_GLYPHS[name] || '·';
+  if (typeof refreshPickable === 'function') refreshPickable();
+  updateHint();
+}
+
+function finishPendingPoly(close) {
+  if (!pendingPoly) return;
+  if (close && pendingPoly.pts.length >= 3) pendingPoly.closed = true;
+  // discard if the polyline never got a 2nd point
+  if (pendingPoly.pts.length < 2) {
+    sketch.polylines = sketch.polylines.filter(p => p !== pendingPoly);
+  } else {
+    pendingPoly.invalidate();
+  }
+  pendingPoly = null;
+  render();
+}
+document.querySelectorAll('button[data-tool]').forEach(b => {
+  b.addEventListener('click', () => setTool(b.dataset.tool));
+});
+
+// Tool rest = bin. Hover drops the tool back to Select.
+const toolRestEl = document.getElementById('toolRest');
+let toolRestFlashTimer = null;
+toolRestEl.addEventListener('mouseenter', () => {
+  if (tool !== 'select' || pendingPoly) {
+    setTool('select');
+    toolRestEl.classList.add('consumed');
+    clearTimeout(toolRestFlashTimer);
+    toolRestFlashTimer = setTimeout(() => toolRestEl.classList.remove('consumed'), 450);
+  }
+});
+
+function svgPoint(evt) {
+  const pt = svg.createSVGPoint();
+  pt.x = evt.clientX; pt.y = evt.clientY;
+  return pt.matrixTransform(svg.getScreenCTM().inverse());
+}
+
+// Snap a vector (dx,dy) so its angle locks to the nearest 15° increment.
+// Preserves length; returns the snapped vector tip relative to the same origin.
+function snapAngle15(originX, originY, x, y) {
+  const dx = x - originX, dy = y - originY;
+  const len = Math.hypot(dx, dy);
+  if (len < 0.001) return { x, y, angleDeg: 0 };
+  const a = Math.atan2(dy, dx);
+  const step = Math.PI / 12; // 15°
+  const snapped = Math.round(a / step) * step;
+  return {
+    x: originX + Math.cos(snapped) * len,
+    y: originY + Math.sin(snapped) * len,
+    angleDeg: snapped * 180 / Math.PI,
+  };
+}
+
+// Closest point on a line segment defined by (a, b) to query (x, y).
+function closestOnSegment(ax, ay, bx, by, x, y) {
+  const dx = bx - ax, dy = by - ay;
+  const len2 = dx*dx + dy*dy;
+  if (len2 < 1e-9) return { x: ax, y: ay, t: 0, dist: Math.hypot(x - ax, y - ay) };
+  let t = ((x - ax) * dx + (y - ay) * dy) / len2;
+  t = Math.max(0, Math.min(1, t));
+  const cx = ax + t * dx, cy = ay + t * dy;
+  return { x: cx, y: cy, t, dist: Math.hypot(x - cx, y - cy) };
+}
+
+// Closest point on the INFINITE line through (a, b). For rulers — projection isn't clamped.
+function closestOnLine(ax, ay, bx, by, x, y) {
+  const dx = bx - ax, dy = by - ay;
+  const len2 = dx*dx + dy*dy;
+  if (len2 < 1e-9) return { x: ax, y: ay, t: 0, dist: Math.hypot(x - ax, y - ay) };
+  const t = ((x - ax) * dx + (y - ay) * dy) / len2;
+  const cx = ax + t * dx, cy = ay + t * dy;
+  return { x: cx, y: cy, t, dist: Math.hypot(x - cx, y - cy) };
+}
+
+// Clip the infinite line through (a, b) to the current viewBox. Returns visible
+// endpoints + parametric range, or null if the line misses the view entirely.
+function getRulerVisible(pl) {
+  const a = pl.pts[0], b = pl.pts[1];
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 0.001) return null;
+  const r = svg.getBoundingClientRect();
+  const pad = (r.width > 0 ? view.w / r.width : 1) * 4; // 4 screen-px padding
+  const x0 = view.x - pad, y0 = view.y - pad;
+  const x1 = view.x + view.w + pad, y1 = view.y + view.h + pad;
+  let tMin = -Infinity, tMax = Infinity;
+  if (Math.abs(dx) < 1e-9) {
+    if (a.x < x0 || a.x > x1) return null;
+  } else {
+    const tA = (x0 - a.x) / dx, tB = (x1 - a.x) / dx;
+    tMin = Math.max(tMin, Math.min(tA, tB));
+    tMax = Math.min(tMax, Math.max(tA, tB));
+  }
+  if (Math.abs(dy) < 1e-9) {
+    if (a.y < y0 || a.y > y1) return null;
+  } else {
+    const tA = (y0 - a.y) / dy, tB = (y1 - a.y) / dy;
+    tMin = Math.max(tMin, Math.min(tA, tB));
+    tMax = Math.min(tMax, Math.max(tA, tB));
+  }
+  if (tMin > tMax) return null;
+  return {
+    x1: a.x + dx * tMin, y1: a.y + dy * tMin,
+    x2: a.x + dx * tMax, y2: a.y + dy * tMax,
+    tMin, tMax, len, ax: a.x, ay: a.y, dx, dy,
+  };
+}
+
+// Snap to the INFINITE line of any ruler within tolerance.
+function rulerSnap(x, y, tolPx = 12) {
+  const r = svg.getBoundingClientRect();
+  const tol = (r.width > 0 ? view.w / r.width : 1) * tolPx;
+  let best = null;
+  for (const pl of sketch.polylines) {
+    if (pl.kind !== 'ruler' || pl.pts.length < 2) continue;
+    const c = closestOnLine(pl.pts[0].x, pl.pts[0].y, pl.pts[1].x, pl.pts[1].y, x, y);
+    if (c.dist <= tol && (!best || c.dist < best.dist)) best = { ruler: pl, x: c.x, y: c.y, dist: c.dist };
+  }
+  return best;
+}
+
+// tolPx is in screen pixels; converted to world units using current zoom.
+function pointAt(x, y, tolPx = 12) {
+  const r = svg.getBoundingClientRect();
+  const tol = (r.width > 0 ? view.w / r.width : 1) * tolPx;
+  let best = null, bestD = Infinity;
+  for (const p of sketch.points) {
+    const d = Math.hypot(p.x - x, p.y - y);
+    if (d <= tol && d < bestD) { best = p; bestD = d; }
+  }
+  return best;
+}
+
+svg.addEventListener('click', (e) => {
+  // Select tool: only background clicks clear; entity clicks were handled by their hit areas.
+  if (tool === 'select') {
+    if (e.target === svg) clearSel();
+    return;
+  }
+  // Point/Line: run tool logic for *any* click on the canvas. Entity hit handlers
+  // intentionally don't stopPropagation in these tools so we can pick up existing
+  // points as the next vertex (or close on the first point).
+  const r = svgPoint(e);
+  let { x, y } = snapPt(r.x, r.y);
+  if (tool === 'point') {
+    // If hovering near a ruler, snap onto it AND attach a point_on_line constraint
+    // so the solver locks the new point to that ruler going forward.
+    const rs = rulerSnap(x, y);
+    const newP = rs ? new Point(rs.x, rs.y) : new Point(x, y);
+    sketch.points.push(newP);
+    if (rs) {
+      // Use the ruler's first segment as the line target.
+      const seg = rs.ruler.segments()[0];
+      const c = new Constraint('point_on_line_pl', [newP, seg]);
+      sketch.constraints.push(c);
+      log('snapped', newP.id, 'onto', rs.ruler.id);
+    }
+    render();
+    if (rs) trySolve();
+  } else if (tool === 'ruler') {
+    if (!pendingRulerStart) {
+      const p = new Point(x, y);
+      sketch.points.push(p);
+      pendingRulerStart = p;
+      pendingCursor = { x, y };
+      hintEl.className = '';
+      hintEl.textContent = 'Ruler: first endpoint set. Move to set angle (15° snap; hold Shift for free) and click to finish.';
+      render();
+    } else {
+      let ex = x, ey = y;
+      if (!e.shiftKey) {
+        const sn = snapAngle15(pendingRulerStart.x, pendingRulerStart.y, x, y);
+        ex = sn.x; ey = sn.y;
+      }
+      const p2 = new Point(ex, ey);
+      sketch.points.push(p2);
+      const ruler = makeRuler(pendingRulerStart, p2);
+      sketch.polylines.push(ruler);
+      pendingRulerStart = null;
+      log('placed', ruler.id);
+      render();
+    }
+  } else if (tool === 'line') {
+    let p = pointAt(x, y);
+    if (!p) { p = new Point(x, y); sketch.points.push(p); }
+    if (!pendingPoly) {
+      pendingPoly = new Polyline([p], false);
+      sketch.polylines.push(pendingPoly);
+      pendingCursor = { x, y };
+      hintEl.className = '';
+      hintEl.textContent = `Polyline: first point set (${p.id}). Click to extend; click first point to close; Esc / dbl-click to end.`;
+    } else if (p === pendingPoly.pts[0] && pendingPoly.pts.length >= 3) {
+      // clicked the start point → close the polyline
+      finishPendingPoly(true);
+    } else if (p !== pendingPoly.pts[pendingPoly.pts.length - 1]) {
+      pendingPoly.pts.push(p);
+      pendingPoly.invalidate();
+      render();
+    }
+  }
+});
+
+svg.addEventListener('dblclick', (e) => {
+  if (tool === 'line' && pendingPoly) finishPendingPoly(false);
+});
+
+svg.addEventListener('mousemove', (e) => {
+  lastShiftHeld = e.shiftKey;
+  if (tool === 'line' && pendingPoly) {
+    const r = svgPoint(e);
+    const sn = snapPt(r.x, r.y);
+    pendingCloseHint = false;
+    if (pendingPoly.pts.length >= 3) {
+      const p0 = pendingPoly.pts[0];
+      const near = pointAt(sn.x, sn.y);
+      if (near === p0) { sn.x = p0.x; sn.y = p0.y; pendingCloseHint = true; }
+    }
+    pendingCursor = sn;
+    render();
+    return;
+  }
+  if (tool === 'ruler' && pendingRulerStart) {
+    const r = svgPoint(e);
+    const sn = snapPt(r.x, r.y);
+    if (e.shiftKey) {
+      pendingCursor = sn;
+    } else {
+      const a = snapAngle15(pendingRulerStart.x, pendingRulerStart.y, sn.x, sn.y);
+      pendingCursor = { x: a.x, y: a.y };
+    }
+    render();
+    return;
+  }
+});
+
+// drag
+let drag = null;
+let dragJustHappened = false;
+function startDrag(e, p) {
+  if (tool !== 'select') return;
+  e.stopPropagation();
+  drag = { p, startX: e.clientX, startY: e.clientY, moved: false };
+}
+window.addEventListener('mousemove', (e) => {
+  if (!drag) return;
+  if (!drag.moved) {
+    if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 3) return;
+    drag.moved = true;
+  }
+  const r = svgPoint(e);
+  const { x, y } = snapPt(r.x, r.y);
+  drag.p.x = x; drag.p.y = y;
+  render();
+});
+window.addEventListener('mouseup', () => {
+  if (!drag) return;
+  const moved = drag.moved;
+  drag = null;
+  dragJustHappened = moved;
+  setTimeout(() => { dragJustHappened = false; }, 0);
+  if (moved) trySolve();
+});
+
+// ---------- constraints ----------
+document.querySelectorAll('button[data-c]').forEach(b => {
+  b.addEventListener('click', () => addConstraint(b.dataset.c));
+});
+
+function addConstraint(kind) {
+  const ok = applicable();
+  if (!ok.has(kind)) { log('not applicable to current selection:', kind); return; }
+  const pts = selPts(), segs = selSegments();
+
+  if (kind === 'fix') {
+    for (const p of pts) p.fixed = true;
+    log('fixed', pts.map(p=>p.id).join(','));
+    clearSel();
+    render();
+    return;
+  }
+
+  let c = null;
+  if (kind === 'coincident')        c = new Constraint('p2p_coincident', [pts[0], pts[1]]);
+  else if (kind === 'horizontal')   c = new Constraint('horizontal', [segs[0]]);
+  else if (kind === 'vertical')     c = new Constraint('vertical', [segs[0]]);
+  else if (kind === 'parallel')     c = new Constraint('parallel', [segs[0], segs[1]]);
+  else if (kind === 'perpendicular')c = new Constraint('perpendicular', [segs[0], segs[1]]);
+  else if (kind === 'distance') {
+    const cur = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    const v = parseFloat(prompt('Distance between points?', cur.toFixed(0)));
+    if (!Number.isFinite(v)) return;
+    c = new Constraint('p2p_distance', [pts[0], pts[1]], { distance: v });
+  } else if (kind === 'length') {
+    const s = segs[0];
+    const cur = Math.hypot(s.p1.x - s.p2.x, s.p1.y - s.p2.y);
+    const v = parseFloat(prompt('Segment length?', cur.toFixed(0)));
+    if (!Number.isFinite(v)) return;
+    c = new Constraint('p2p_distance', [s.p1, s.p2], { distance: v });
+  }
+  if (!c) return;
+  sketch.constraints.push(c);
+  log('added', c.label());
+  clearSel();
+  trySolve();
+}
+
+// ---------- delete ----------
+function deleteEntity(e) {
+  if (e instanceof Point) {
+    // Remove polylines that include this point as endpoint of any segment.
+    // For polylines, drop the point from pts; remove polyline if it shrinks below 2.
+    for (const pl of sketch.polylines) {
+      pl.pts = pl.pts.filter(p => p !== e);
+      pl.invalidate();
+    }
+    sketch.polylines = sketch.polylines.filter(pl => pl.pts.length >= 2);
+    sketch.constraints = sketch.constraints.filter(c => !c.refs.includes(e) && c.refs.every(r => !(r instanceof Segment) || sketch.polylines.includes(r.polyline)));
+    sketch.points = sketch.points.filter(p => p !== e);
+  } else if (e instanceof Polyline) {
+    sketch.constraints = sketch.constraints.filter(c => !c.refs.some(r => r === e || (r instanceof Segment && r.polyline === e)));
+    sketch.polylines = sketch.polylines.filter(pl => pl !== e);
+    // Drop any points that this polyline used and that aren't referenced by anything else.
+    const ownedPts = e.pts;
+    const stillUsed = new Set();
+    for (const pl of sketch.polylines) for (const p of pl.pts) stillUsed.add(p);
+    for (const c of sketch.constraints) for (const r of c.refs) if (r instanceof Point) stillUsed.add(r);
+    sketch.points = sketch.points.filter(p => !ownedPts.includes(p) || stillUsed.has(p));
+  } else if (e instanceof Segment) {
+    // Deleting a segment deletes its parent polyline (v1 simplification).
+    deleteEntity(e.polyline);
+    return;
+  } else if (e instanceof Circle) {
+    sketch.circles = sketch.circles.filter(c => c !== e);
+    // Drop the center point if it isn't referenced by anything else.
+    const stillUsed = new Set();
+    for (const pl of sketch.polylines) for (const p of pl.pts) stillUsed.add(p);
+    for (const c of sketch.circles) stillUsed.add(c.center);
+    for (const cn of sketch.constraints) for (const r of cn.refs) if (r instanceof Point) stillUsed.add(r);
+    if (!stillUsed.has(e.center)) sketch.points = sketch.points.filter(p => p !== e.center);
+  } else if (e instanceof Constraint) {
+    sketch.constraints = sketch.constraints.filter(c => c !== e);
+  }
+  sketch.selection.delete(e);
+  trySolve();
+  render();
+}
+
+document.getElementById('delete').addEventListener('click', () => {
+  for (const e of [...sketch.selection]) deleteEntity(e);
+});
+document.getElementById('clear').addEventListener('click', clearAll);
+document.getElementById('solve').addEventListener('click', () => trySolve());
+
+// ---------- solver ----------
+let planegcs = null, gcsMod = null;
+
+async function loadSolver() {
+  try {
+    setStatus('importing planegcs…');
+    const mod = await import('https://cdn.jsdelivr.net/npm/@salusoft89/planegcs/dist/index.js');
+    planegcs = mod;
+    setStatus('initializing WASM…');
+    gcsMod = await mod.init_planegcs_module();
+    window.__planegcs = mod;
+    window.__gcsMod = gcsMod;
+    setStatus('solver ready ✓', 'ok');
+  } catch (e) {
+    setStatus('solver failed: ' + e.message, 'err');
+    log('LOAD ERROR:', e.message);
+    console.error(e);
+  }
+}
+
+function buildPrimitives() {
+  const out = [];
+  for (const p of sketch.points) out.push(p.toPrim());
+  // Each polyline emits one line primitive per segment so the solver sees it
+  // exactly as it used to see Line entities.
+  for (const pl of sketch.polylines) {
+    for (const s of pl.segments()) out.push(s.toPrim());
+  }
+  for (const c of sketch.constraints) {
+    const pr = c.toPrim();
+    if (pr) out.push(pr);
+  }
+  return out;
+}
+
+function trySolve() {
+  if (!planegcs || !gcsMod) { log('solver not ready'); return; }
+  const before = sketch.points.map(p => ({ p, x: p.x, y: p.y }));
+  let sys;
+  try {
+    sys = new gcsMod.GcsSystem();
+    const w = new planegcs.GcsWrapper(sys);
+    w.push_primitives_and_params(buildPrimitives());
+    const status = w.solve();
+    w.apply_solution();
+    const updated = w.sketch_index?.get_primitives?.();
+    if (updated) {
+      const byId = new Map(updated.filter(u => u.type === 'point').map(u => [u.id, u]));
+      for (const p of sketch.points) {
+        const u = byId.get(p.id);
+        if (u) { p.x = u.x; p.y = u.y; }
+      }
+    }
+    log(`solve → ${statusName(status)}`);
+    if (status !== 0) hintFlash(`solver: ${statusName(status)} — over- or under-constrained`, 'warn');
+  } catch (e) {
+    log('SOLVE ERROR:', e.message);
+    console.error(e);
+  } finally {
+    try { sys?.delete?.(); } catch (_) {}
+  }
+  // detect movement, trigger flash
+  let any = false;
+  for (const b of before) {
+    if (Math.hypot(b.p.x - b.x, b.p.y - b.y) > 0.5) { b.p.flash = 600; any = true; }
+  }
+  if (any) startFlashAnim();
+  render();
+}
+
+function statusName(s) {
+  return ({0:'success', 1:'converged', 2:'failed', 3:'unknown'}[s]) ?? `status ${s}`;
+}
+
+let flashTimer = null;
+function startFlashAnim() {
+  if (flashTimer) return;
+  let last = performance.now();
+  const step = (now) => {
+    const dt = now - last; last = now;
+    let any = false;
+    for (const p of sketch.points) {
+      if (p.flash > 0) { p.flash = Math.max(0, p.flash - dt); if (p.flash > 0) any = true; }
+    }
+    render();
+    flashTimer = any ? requestAnimationFrame(step) : null;
+  };
+  flashTimer = requestAnimationFrame(step);
+}
+
+function hintFlash(msg, kind = '') {
+  hintEl.textContent = msg;
+  hintEl.className = kind;
+  setTimeout(updateHint, 1800);
+}
+
+// ---------- keyboard ----------
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if (e.key === ' ' || e.code === 'Space') {
+    if (!spaceHeld) { spaceHeld = true; document.body.classList.add('spaceHeld'); }
+    e.preventDefault(); // stop page from scrolling
+    return;
+  }
+  if (e.key === 'Escape') {
+    if (marquee) { marquee = null; render(); }
+    else if (pendingPoly) finishPendingPoly(false);
+    else if (pendingRect) { pendingRect = null; render(); }
+    else if (pendingCircle) { pendingCircle = null; render(); }
+    else if (pendingCut) { pendingCut = null; render(); }
+    else clearSel();
+  }
+  else if (e.key === 'Delete' || e.key === 'Backspace') {
+    for (const ent of [...sketch.selection]) deleteEntity(ent);
+  } else if (e.key === 's') document.querySelector('button[data-tool="select"]').click();
+  else if (e.key === 'p') document.querySelector('button[data-tool="point"]').click();
+  else if (e.key === 'l') document.querySelector('button[data-tool="line"]').click();
+});
+window.addEventListener('keyup', (e) => {
+  if (e.key === ' ' || e.code === 'Space') {
+    spaceHeld = false;
+    document.body.classList.remove('spaceHeld');
+  }
+});
+// release Space if window loses focus while held (otherwise cursor stays grabby)
+window.addEventListener('blur', () => {
+  spaceHeld = false;
+  document.body.classList.remove('spaceHeld');
+});
+
+// ---------- view: zoom + pan ----------
+function zoomAt(clientX, clientY, step) {
+  step = Math.max(-0.4, Math.min(0.4, step));
+  const rect = svg.getBoundingClientRect();
+  const mx = clientX - rect.left, my = clientY - rect.top;
+  const wx = view.x + (mx / rect.width) * view.w;
+  const wy = view.y + (my / rect.height) * view.h;
+  const factor = Math.exp(step);
+  let newW = view.w * factor;
+  newW = Math.max(20, Math.min(50000, newW));
+  const aspect = view.h / view.w;
+  let newH = newW * aspect;
+  view.x = wx - (mx / rect.width) * newW;
+  view.y = wy - (my / rect.height) * newH;
+  view.w = newW; view.h = newH;
+  applyView();
+  render();
+}
+
+// Wheel: trackpad pinch (ctrlKey) or Cmd/Ctrl+wheel = zoom.  Anything else = pan (two-finger trackpad drag, mouse wheel both).
+svg.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  if (e.ctrlKey || e.metaKey) {
+    // Browser sets ctrlKey for trackpad pinches. Pinch deltas are tiny (~1–10);
+    // Cmd/Ctrl+wheel from a mouse comes through as ~100. Use a bigger multiplier
+    // for the trackpad case so a real pinch feels responsive.
+    const mul = Math.abs(e.deltaY) < 50 ? 0.02 : 0.0025;
+    zoomAt(e.clientX, e.clientY, e.deltaY * mul);
+  } else {
+    const rect = svg.getBoundingClientRect();
+    const f = view.w / rect.width;
+    view.x += e.deltaX * f;
+    view.y += e.deltaY * f;
+    applyView();
+  }
+}, { passive: false });
+
+let pan = null;
+let zoomDrag = null;
+let spaceHeld = false;
+let marquee = null;
+let rulerDrag = null;
+let rulerJustDragged = false;
+let pendingRect = null;   // { startX, startY, x, y } while dragging out a rectangle
+let pendingCircle = null; // { cx, cy, x, y } while dragging out a circle
+let pendingCut = null;    // { startX, startY, x, y } while drawing the laser cut path
+svg.addEventListener('contextmenu', (e) => e.preventDefault());
+svg.addEventListener('mousedown', (e) => {
+  if (e.button === 0 && spaceHeld) {
+    // Space+drag = zoom drag (vertical scrub: up = in, down = out)
+    e.preventDefault();
+    e.stopPropagation();
+    zoomDrag = {
+      startY: e.clientY,
+      anchorX: e.clientX, anchorY: e.clientY,
+      iv: { x: view.x, y: view.y, w: view.w, h: view.h },
+    };
+    document.body.classList.add('zooming');
+  } else if (e.button === 1 || e.button === 2 || (e.button === 0 && e.shiftKey)) {
+    // middle-mouse / right-mouse / Shift+drag = pan
+    e.preventDefault();
+    e.stopPropagation();
+    pan = { startX: e.clientX, startY: e.clientY, vx: view.x, vy: view.y };
+    document.body.classList.add('panning');
+  } else if (e.button === 0 && tool === 'select' && e.target === svg) {
+    // Marquee selection — only starts on the bare canvas in Select mode.
+    const w = svgPoint(e);
+    marquee = { startX: w.x, startY: w.y, x: w.x, y: w.y, additive: e.metaKey || e.ctrlKey, moved: false };
+  } else if (e.button === 0 && tool === 'rect' && e.target === svg) {
+    e.preventDefault();
+    const w = svgPoint(e);
+    const sn = snapPt(w.x, w.y);
+    pendingRect = { startX: sn.x, startY: sn.y, x: sn.x, y: sn.y };
+  } else if (e.button === 0 && tool === 'circle' && e.target === svg) {
+    e.preventDefault();
+    const w = svgPoint(e);
+    const sn = snapPt(w.x, w.y);
+    pendingCircle = { cx: sn.x, cy: sn.y, x: sn.x, y: sn.y };
+  } else if (e.button === 0 && tool === 'cut') {
+    // Laser cut — drag a line; on release we slice everything it crosses.
+    e.preventDefault();
+    e.stopPropagation();
+    const w = svgPoint(e);
+    pendingCut = { startX: w.x, startY: w.y, x: w.x, y: w.y };
+  }
+});
+window.addEventListener('mousemove', (e) => {
+  if (pendingRect) {
+    const w = svgPoint(e);
+    const sn = snapPt(w.x, w.y);
+    pendingRect.x = sn.x; pendingRect.y = sn.y;
+    render();
+    return;
+  }
+  if (pendingCircle) {
+    const w = svgPoint(e);
+    const sn = snapPt(w.x, w.y);
+    pendingCircle.x = sn.x; pendingCircle.y = sn.y;
+    render();
+    return;
+  }
+  if (pendingCut) {
+    const w = svgPoint(e);
+    pendingCut.x = w.x; pendingCut.y = w.y;
+    render();
+    return;
+  }
+  if (rulerDrag) {
+    if (!rulerDrag.moved && Math.hypot(e.clientX - rulerDrag.startX, e.clientY - rulerDrag.startY) > 3) rulerDrag.moved = true;
+    if (rulerDrag.moved) {
+      // Convert client delta to world delta via the screen CTM.
+      const ctm = svg.getScreenCTM().inverse();
+      const a = svg.createSVGPoint(); a.x = rulerDrag.startX; a.y = rulerDrag.startY;
+      const b = svg.createSVGPoint(); b.x = e.clientX;        b.y = e.clientY;
+      const wA = a.matrixTransform(ctm), wB = b.matrixTransform(ctm);
+      const dx = wB.x - wA.x, dy = wB.y - wA.y;
+      rulerDrag.ruler.pts[0].x = rulerDrag.p1Start.x + dx;
+      rulerDrag.ruler.pts[0].y = rulerDrag.p1Start.y + dy;
+      rulerDrag.ruler.pts[1].x = rulerDrag.p2Start.x + dx;
+      rulerDrag.ruler.pts[1].y = rulerDrag.p2Start.y + dy;
+      render();
+    }
+    return;
+  }
+  if (marquee) {
+    const w = svgPoint(e);
+    marquee.x = w.x; marquee.y = w.y;
+    if (!marquee.moved && Math.hypot(w.x - marquee.startX, w.y - marquee.startY) > 2) marquee.moved = true;
+    if (marquee.moved) render();
+    return;
+  }
+  if (zoomDrag) {
+    const dy = e.clientY - zoomDrag.startY;
+    // dy < 0 (drag up) → step < 0 → factor < 1 → smaller viewBox → zoomed IN.
+    const step = dy * 0.005;
+    const clamped = Math.max(-2, Math.min(2, step));
+    const factor = Math.exp(clamped);
+    const rect = svg.getBoundingClientRect();
+    const mx = zoomDrag.anchorX - rect.left, my = zoomDrag.anchorY - rect.top;
+    const wx = zoomDrag.iv.x + (mx / rect.width) * zoomDrag.iv.w;
+    const wy = zoomDrag.iv.y + (my / rect.height) * zoomDrag.iv.h;
+    let newW = zoomDrag.iv.w * factor;
+    newW = Math.max(20, Math.min(50000, newW));
+    const aspect = zoomDrag.iv.h / zoomDrag.iv.w;
+    const newH = newW * aspect;
+    view.w = newW; view.h = newH;
+    view.x = wx - (mx / rect.width) * newW;
+    view.y = wy - (my / rect.height) * newH;
+    applyView();
+    return;
+  }
+  if (!pan) return;
+  const rect = svg.getBoundingClientRect();
+  const dx = (e.clientX - pan.startX) / rect.width * view.w;
+  const dy = (e.clientY - pan.startY) / rect.height * view.h;
+  view.x = pan.vx - dx;
+  view.y = pan.vy - dy;
+  applyView();
+});
+window.addEventListener('mouseup', () => {
+  if (pendingRect) {
+    const w = Math.abs(pendingRect.x - pendingRect.startX);
+    const h = Math.abs(pendingRect.y - pendingRect.startY);
+    if (w > 4 && h > 4) {
+      const x0 = Math.min(pendingRect.startX, pendingRect.x);
+      const x1 = Math.max(pendingRect.startX, pendingRect.x);
+      const y0 = Math.min(pendingRect.startY, pendingRect.y);
+      const y1 = Math.max(pendingRect.startY, pendingRect.y);
+      const p1 = new Point(x0, y0), p2 = new Point(x1, y0);
+      const p3 = new Point(x1, y1), p4 = new Point(x0, y1);
+      sketch.points.push(p1, p2, p3, p4);
+      const pl = new Polyline([p1, p2, p3, p4], true);
+      sketch.polylines.push(pl);
+      log('placed rect', pl.id);
+    }
+    pendingRect = null;
+    render();
+  }
+  if (pendingCircle) {
+    const r = Math.hypot(pendingCircle.x - pendingCircle.cx, pendingCircle.y - pendingCircle.cy);
+    if (r > 4) {
+      const center = new Point(pendingCircle.cx, pendingCircle.cy);
+      sketch.points.push(center);
+      const c = new Circle(center, r);
+      sketch.circles.push(c);
+      log('placed circle', c.id);
+    }
+    pendingCircle = null;
+    render();
+  }
+  if (pendingCut) {
+    const cs = { x: pendingCut.startX, y: pendingCut.startY };
+    const ce = { x: pendingCut.x, y: pendingCut.y };
+    if (Math.hypot(ce.x - cs.x, ce.y - cs.y) > 5) performLaserCut(cs, ce);
+    pendingCut = null;
+    render();
+  }
+  if (pan)      { pan = null;      document.body.classList.remove('panning'); }
+  if (zoomDrag) { zoomDrag = null; document.body.classList.remove('zooming'); render(); }
+  if (rulerDrag) {
+    const wasMoved = rulerDrag.moved;
+    rulerDrag = null;
+    if (wasMoved) {
+      rulerJustDragged = true;
+      setTimeout(() => { rulerJustDragged = false; }, 0);
+      trySolve();
+    }
+  }
+  if (marquee) {
+    if (marquee.moved) commitMarquee(marquee);
+    marquee = null;
+    render();
+  }
+});
+
+// Segment-segment intersection: returns the world-space hit point + parameters
+// (t along AB, u along CD) if they cross, else null.
+function segIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+  const r1x = bx - ax, r1y = by - ay;
+  const r2x = dx - cx, r2y = dy - cy;
+  const denom = r1x * r2y - r1y * r2x;
+  if (Math.abs(denom) < 1e-9) return null;
+  const t = ((cx - ax) * r2y - (cy - ay) * r2x) / denom;
+  const u = ((cx - ax) * r1y - (cy - ay) * r1x) / denom;
+  if (t < 0 || t > 1 || u < 0 || u > 1) return null;
+  return { x: ax + t * r1x, y: ay + t * r1y, t, u };
+}
+
+// Drag-to-cut: find every polyline segment that crosses the cut path, sort the
+// intersections in polyline order, then split each polyline into pieces.
+function performLaserCut(cs, ce) {
+  const toReplace = []; // [{ pl, hits: [{segIdx, t, x, y}, ...] }]
+  for (const pl of sketch.polylines) {
+    if (pl.kind === 'ruler') continue;
+    const segs = pl.segments();
+    const hits = [];
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      const hit = segIntersect(s.p1.x, s.p1.y, s.p2.x, s.p2.y, cs.x, cs.y, ce.x, ce.y);
+      if (hit && hit.t > 0.04 && hit.t < 0.96) hits.push({ segIdx: i, t: hit.t, x: hit.x, y: hit.y });
+    }
+    if (hits.length === 0) continue;
+    hits.sort((a, b) => a.segIdx - b.segIdx || a.t - b.t);
+    toReplace.push({ pl, hits });
+  }
+  if (toReplace.length === 0) { log('laser missed everything'); return; }
+  for (const { pl, hits } of toReplace) splitPolylineByHits(pl, hits);
+  log('laser cut', toReplace.length, 'polyline(s)');
+  trySolve();
+}
+
+function splitPolylineByHits(pl, hits) {
+  const pts = pl.pts;
+  const isClosed = pl.closed;
+  const pieces = []; // arrays of Points
+  if (!isClosed) {
+    let consumedUpTo = -1;
+    let current = [];
+    for (const h of hits) {
+      for (let i = consumedUpTo + 1; i <= h.segIdx; i++) current.push(pts[i]);
+      // Two distinct Points at the cut location so the pieces aren't joined.
+      const newA = new Point(h.x, h.y);
+      const newB = new Point(h.x, h.y);
+      sketch.points.push(newA, newB);
+      current.push(newA);
+      pieces.push(current);
+      current = [newB];
+      consumedUpTo = h.segIdx;
+    }
+    for (let i = consumedUpTo + 1; i < pts.length; i++) current.push(pts[i]);
+    pieces.push(current);
+  } else {
+    // Closed: rotate so the polyline starts just AFTER the first hit, then proceed
+    // as if it's an open polyline. Multi-hit-on-closed becomes the same loop logic.
+    const first = hits[0];
+    const newStart = new Point(first.x, first.y);
+    sketch.points.push(newStart);
+    const rotated = [...pts.slice(first.segIdx + 1), ...pts.slice(0, first.segIdx + 1)];
+    // Remap remaining hits' segIdx to the rotated index space.
+    // After rotation, original segment at index `i` becomes segment at:
+    //   new index = (i - first.segIdx - 1 + N) mod N, where N = pts.length, but in the
+    //   open-rotated polyline we have N+1 points (newStart prepended, original anchor
+    //   at first.segIdx appended), so segments from i = 0 to N.
+    const N = pts.length;
+    const remHits = hits.slice(1).map(h => {
+      let segIdx = (h.segIdx - first.segIdx - 1 + N) % N;
+      // +1 because we prepended newStart, so segment 0 in the rotated polyline is
+      // newStart → rotated[0]; segment k+1 is rotated[k] → rotated[k+1].
+      segIdx += 1;
+      return { ...h, segIdx };
+    }).sort((a, b) => a.segIdx - b.segIdx || a.t - b.t);
+    const openPts = [newStart, ...rotated];
+    let consumedUpTo = -1;
+    let current = [];
+    for (const h of remHits) {
+      for (let i = consumedUpTo + 1; i <= h.segIdx; i++) current.push(openPts[i]);
+      const newA = new Point(h.x, h.y);
+      const newB = new Point(h.x, h.y);
+      sketch.points.push(newA, newB);
+      current.push(newA);
+      pieces.push(current);
+      current = [newB];
+      consumedUpTo = h.segIdx;
+    }
+    // Final piece: remaining points + closing newEnd at first.x/first.y
+    for (let i = consumedUpTo + 1; i < openPts.length; i++) current.push(openPts[i]);
+    const newEnd = new Point(first.x, first.y);
+    sketch.points.push(newEnd);
+    current.push(newEnd);
+    pieces.push(current);
+  }
+  // Replace pl with the new pieces (drop sub-2-point fragments).
+  const newPLs = pieces.filter(p => p.length >= 2).map(arr => {
+    const npl = new Polyline(arr, false);
+    npl.fill = pl.fill;
+    npl.stroke = pl.stroke;
+    npl.kind = pl.kind;
+    return npl;
+  });
+  const idx = sketch.polylines.indexOf(pl);
+  sketch.polylines.splice(idx, 1, ...newPLs);
+  sketch.constraints = sketch.constraints.filter(cn => !cn.refs.some(r => r instanceof Segment && r.polyline === pl));
+  sketch.selection.delete(pl);
+}
+
+// Click-on-segment cut (kept for the case when the user single-clicks a segment with
+// the cut tool — quicker than dragging when you only want to slice one edge).
+function cutSegment(seg, x, y) {
+  const pl = seg.polyline;
+  if (pl.kind === 'ruler') { log('cannot cut a ruler'); return; }
+  const idx = seg.idx;
+  const c = closestOnSegment(seg.p1.x, seg.p1.y, seg.p2.x, seg.p2.y, x, y);
+  // Skip cuts that would land essentially on an existing endpoint.
+  if (c.t < 0.04 || c.t > 0.96) { log('cut too close to vertex — skipped'); return; }
+
+  if (pl.closed) {
+    // Open the polygon at the cut. Use two distinct Points at the same world location
+    // so a future "close" gesture has somewhere to go without producing a zero-length seg.
+    const newA = new Point(c.x, c.y);
+    const newB = new Point(c.x, c.y);
+    sketch.points.push(newA, newB);
+    const old = pl.pts;
+    pl.pts = [newA, ...old.slice(idx + 1), ...old.slice(0, idx + 1), newB];
+    pl.closed = false;
+    pl.invalidate();
+    // Drop constraints that reference any segment of pl (segment IDs change).
+    sketch.constraints = sketch.constraints.filter(cn => !cn.refs.some(r => r instanceof Segment && r.polyline === pl));
+    log('cut', pl.id, '(opened polygon)');
+  } else {
+    const newPt = new Point(c.x, c.y);
+    sketch.points.push(newPt);
+    const old = pl.pts;
+    const a = new Polyline(old.slice(0, idx + 1).concat([newPt]), false);
+    const b = new Polyline([newPt].concat(old.slice(idx + 1)), false);
+    a.fill = pl.fill; a.stroke = pl.stroke; a.kind = pl.kind;
+    b.fill = pl.fill; b.stroke = pl.stroke; b.kind = pl.kind;
+    const i = sketch.polylines.indexOf(pl);
+    sketch.polylines.splice(i, 1, a, b);
+    sketch.constraints = sketch.constraints.filter(cn => !cn.refs.some(r => r instanceof Segment && r.polyline === pl));
+    sketch.selection.delete(pl);
+    log('cut', pl.id, '→', a.id, '+', b.id);
+  }
+  trySolve();
+  render();
+}
+
+// 5-point arrow polygon: rectangular body from start, narrowing to a point at the cursor.
+// Width scales with drag length but is clamped so short drags still feel like a shape.
+function arrowPolyPoints(sx, sy, cx, cy) {
+  const dx = cx - sx, dy = cy - sy;
+  const L = Math.hypot(dx, dy);
+  if (L < 1) return null;
+  const ux = dx / L, uy = dy / L;
+  const nx = -uy, ny = ux;
+  const halfW = Math.max(15, Math.min(140, L * 0.28));
+  const shoulderT = 0.65; // 65% of the way from S → C is where the body ends and the tip begins
+  const shx = sx + ux * L * shoulderT;
+  const shy = sy + uy * L * shoulderT;
+  return [
+    [sx + nx * halfW, sy + ny * halfW],   // back-left
+    [shx + nx * halfW, shy + ny * halfW], // shoulder-left
+    [cx, cy],                              // tip
+    [shx - nx * halfW, shy - ny * halfW], // shoulder-right
+    [sx - nx * halfW, sy - ny * halfW],   // back-right
+  ];
+}
+
+function pointInPoly(px, py, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0], yi = poly[i][1];
+    const xj = poly[j][0], yj = poly[j][1];
+    const intersect = ((yi > py) !== (yj > py)) &&
+      (px < (xj - xi) * (py - yi) / (yj - yi) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+// Crossing = drag right→left (any vertex of a polyline inside qualifies).
+// Window   = drag left→right (all vertices must be inside).
+function commitMarquee(m) {
+  const poly = arrowPolyPoints(m.startX, m.startY, m.x, m.y);
+  if (!poly) return;
+  const crossing = m.x < m.startX;
+  const inPoly = (x, y) => pointInPoly(x, y, poly);
+  const next = m.additive ? new Set(sketch.selection) : new Set();
+  for (const p of sketch.points) if (inPoly(p.x, p.y)) next.add(p);
+  for (const pl of sketch.polylines) {
+    if (pl.pts.length === 0) continue;
+    const allIn = pl.pts.every(p => inPoly(p.x, p.y));
+    const anyIn = pl.pts.some(p => inPoly(p.x, p.y));
+    if (crossing ? anyIn : allIn) next.add(pl);
+  }
+  sketch.selection = next;
+}
+
+// View panel inputs
+document.getElementById('gridToggle').addEventListener('change', (e) => { gridConfig.show = e.target.checked; render(); });
+document.getElementById('gridSize').addEventListener('change', (e) => {
+  const v = parseFloat(e.target.value);
+  if (Number.isFinite(v) && v > 0) { gridConfig.size = v; render(); }
+});
+document.getElementById('snapToggle').addEventListener('change', (e) => { gridConfig.snap = e.target.checked; });
+document.getElementById('dimsToggle').addEventListener('change', (e) => { dimsConfig.show = e.target.checked; render(); });
+document.getElementById('ptsToggle').addEventListener('change', (e) => { displayConfig.showPoints = e.target.checked; render(); });
+document.getElementById('zoomReset').addEventListener('click', () => {
+  view.x = 0; view.y = 0; view.w = BASE_W; view.h = BASE_H;
+  applyView(); render();
+});
+document.getElementById('recenter').addEventListener('click', () => {
+  if (sketch.points.length === 0) {
+    view.x = -view.w / 2;
+    view.y = -view.h / 2;
+  } else {
+    let sx = 0, sy = 0;
+    for (const p of sketch.points) { sx += p.x; sy += p.y; }
+    const cx = sx / sketch.points.length, cy = sy / sketch.points.length;
+    view.x = cx - view.w / 2;
+    view.y = cy - view.h / 2;
+  }
+  applyView(); render();
+});
+document.getElementById('zoomFit').addEventListener('click', () => {
+  if (sketch.points.length === 0) return;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of sketch.points) {
+    minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y);
+  }
+  const cw = maxX - minX || 100, ch = maxY - minY || 100;
+  const margin = 0.15;
+  const aspect = BASE_H / BASE_W;
+  let w = cw * (1 + 2 * margin);
+  let h = ch * (1 + 2 * margin);
+  // match aspect
+  if (h / w > aspect) w = h / aspect;
+  else h = w * aspect;
+  view.x = (minX + maxX) / 2 - w / 2;
+  view.y = (minY + maxY) / 2 - h / 2;
+  view.w = w; view.h = h;
+  applyView(); render();
+});
+
+// ---------- constraint puck (radial menu near selection centroid) ----------
+const CP_ICONS = [
+  { id: 'fix',           glyph: '🔒', title: 'Fix point in place' },
+  { id: 'coincident',    glyph: '⊙',  title: 'Make points coincident' },
+  { id: 'horizontal',    glyph: '─',  title: 'Horizontal segment' },
+  { id: 'vertical',      glyph: '│',  title: 'Vertical segment' },
+  { id: 'parallel',      glyph: '∥',  title: 'Parallel segments' },
+  { id: 'perpendicular', glyph: '⊥',  title: 'Perpendicular segments' },
+  { id: 'distance',      glyph: '↔',  title: 'Distance pt-pt…' },
+  { id: 'length',        glyph: '⤢',  title: 'Segment length…' },
+];
+function buildPuck() {
+  const puck = document.getElementById('constraintPuck');
+  if (!puck || puck.dataset.built === '1') return;
+  const center = document.createElement('div');
+  center.className = 'cp-center';
+  center.textContent = '⊕';
+  puck.appendChild(center);
+  const radius = 78; // px from center on hover
+  const N = CP_ICONS.length;
+  CP_ICONS.forEach((ic, i) => {
+    const ang = (i / N) * Math.PI * 2 - Math.PI / 2; // start at top
+    const x = Math.cos(ang) * radius;
+    const y = Math.sin(ang) * radius;
+    const btn = document.createElement('button');
+    btn.className = 'cp-icon';
+    btn.dataset.cp = ic.id;
+    btn.textContent = ic.glyph;
+    btn.title = ic.title;
+    btn.style.left = `calc(50% + ${x}px)`;
+    btn.style.top  = `calc(50% + ${y}px)`;
+    btn.addEventListener('click', () => {
+      addConstraint(ic.id);
+      // Brief flash so the user sees something happened
+      puck.classList.remove('flash');
+      void puck.offsetWidth;
+      puck.classList.add('flash');
+    });
+    puck.appendChild(btn);
+  });
+  puck.dataset.built = '1';
+}
+function refreshPuck() {
+  const puck = document.getElementById('constraintPuck');
+  if (!puck) return;
+  if (activeTab !== 'cad' || tool !== 'select') { puck.hidden = true; return; }
+  const apply = applicable();
+  if (apply.size === 0) { puck.hidden = true; return; }
+  // Centroid of the selection in world coords.
+  let sx = 0, sy = 0, n = 0;
+  for (const e of sketch.selection) {
+    if (e instanceof Point) { sx += e.x; sy += e.y; n++; }
+    else if (e instanceof Segment) { const m = e.mid(); sx += m.x; sy += m.y; n++; }
+    else if (e instanceof Polyline) { for (const p of e.pts) { sx += p.x; sy += p.y; n++; } }
+  }
+  if (n === 0) { puck.hidden = true; return; }
+  const wcx = sx / n, wcy = sy / n;
+  const ctm = svg.getScreenCTM();
+  const wrap = document.getElementById('canvasWrap').getBoundingClientRect();
+  // Convert world (wcx, wcy) → client px → coords inside canvasWrap (the puck's parent).
+  const px = wcx * ctm.a + ctm.e - wrap.left;
+  const py = wcy * ctm.d + ctm.f - wrap.top;
+  // Offset the puck slightly down-and-right so it doesn't sit on top of the geometry.
+  puck.style.left = (px + 28) + 'px';
+  puck.style.top  = (py + 28) + 'px';
+  puck.hidden = false;
+  // Per-icon enable/disable
+  for (const btn of puck.querySelectorAll('button.cp-icon')) {
+    btn.disabled = !apply.has(btn.dataset.cp);
+  }
+}
+buildPuck();
+
+// ---------- inline dimension editor ----------
+// Target can be a Constraint (edits .params.distance) or a Circle (edits .radius).
+function dimTargetValue(t) { return t instanceof Circle ? t.radius : (t.params?.distance ?? 0); }
+function dimTargetCommit(t, v) {
+  if (t instanceof Circle) { t.radius = v; render(); }
+  else { t.params.distance = v; trySolve(); }
+}
+function showDimEditor(target, screenX, screenY) {
+  const inp = document.getElementById('dimEditor');
+  inp.value = dimTargetValue(target);
+  inp.style.left = screenX + 'px';
+  inp.style.top = screenY + 'px';
+  inp.hidden = false;
+  inp._target = target;
+  setTimeout(() => { inp.focus(); inp.select(); }, 0);
+}
+function hideDimEditor() {
+  const inp = document.getElementById('dimEditor');
+  inp.hidden = true;
+  inp._target = null;
+}
+(function wireDimEditor() {
+  const inp = document.getElementById('dimEditor');
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      const v = parseFloat(inp.value);
+      if (Number.isFinite(v) && v > 0 && inp._target) {
+        const t = inp._target;
+        hideDimEditor();
+        dimTargetCommit(t, v);
+      } else hideDimEditor();
+    } else if (e.key === 'Escape') hideDimEditor();
+  });
+  inp.addEventListener('blur', () => {
+    if (inp._target) {
+      const v = parseFloat(inp.value);
+      const cur = dimTargetValue(inp._target);
+      if (Number.isFinite(v) && v > 0 && v !== cur) {
+        const t = inp._target;
+        hideDimEditor();
+        dimTargetCommit(t, v);
+        return;
+      }
+    }
+    hideDimEditor();
+  });
+})();
+
+// ---------- tabs ----------
+let activeTab = 'cad';
+function setTab(name) {
+  activeTab = name;
+  document.body.dataset.tab = name;
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.tab-pane').forEach(p => { p.hidden = p.dataset.tab !== name; });
+  if (name === 'design') finishPendingPoly(false); // don't leave a half-drawn shape behind
+  refreshPickable();
+  updateHint();
+  if (name === 'design') renderDesign();
+}
+// Pickable = "this is the moment when hover/click should select stuff."
+// True in Select tool OR while on the Design tab (any tool).
+function refreshPickable() {
+  const pickable = tool === 'select' || activeTab === 'design';
+  document.body.classList.toggle('pickable', pickable);
+}
+document.querySelectorAll('.tab').forEach(b => {
+  b.addEventListener('click', () => setTab(b.dataset.tab));
+});
+
+// ---------- theme ----------
+const PALETTE = ['#6ee7b7','#60a5fa','#f59e0b','#ef4444','#a78bfa','#f472b6','#10b981','#fbbf24','#94a3b8','#1f2937'];
+let theme = 'night';
+function setTheme(t) {
+  theme = t;
+  document.documentElement.dataset.theme = t;
+  const btn = document.getElementById('themeToggle');
+  if (btn) {
+    btn.textContent = t === 'day' ? '☀' : '☾';
+    btn.title = t === 'day' ? 'Switch to night mode' : 'Switch to day mode';
+  }
+  render();
+}
+document.getElementById('themeToggle').addEventListener('click', () => setTheme(theme === 'day' ? 'night' : 'day'));
+
+// ---------- design tab ----------
+function renderDesign() {
+  const body = document.getElementById('designBody');
+  if (!body) return;
+  const polyTargets = sketch.polylines.filter(pl => sketch.selection.has(pl) || pl.segments().some(s => sketch.selection.has(s)));
+  const circleTargets = sketch.circles.filter(c => sketch.selection.has(c));
+  const targets = [...polyTargets, ...circleTargets];
+  if (targets.length === 0) {
+    body.innerHTML = '<div class="design-empty">Select a polyline, segment, or circle on the CAD tab, then come back here to set its fill and stroke.</div>';
+    return;
+  }
+  body.innerHTML = '';
+  // FILL
+  const fillSec = document.createElement('div');
+  fillSec.innerHTML = '<label class="inline" style="margin-bottom:6px;display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.06em;">Fill</label>';
+  const fillRow = document.createElement('div');
+  fillRow.className = 'swatch-row';
+  // "no fill" swatch
+  const noneSw = document.createElement('button');
+  noneSw.className = 'swatch none';
+  noneSw.title = 'No fill';
+  noneSw.addEventListener('click', () => { for (const pl of targets) pl.fill = null; render(); renderDesign(); });
+  if (targets.every(pl => !pl.fill)) noneSw.classList.add('active');
+  fillRow.appendChild(noneSw);
+  for (const c of PALETTE) {
+    const sw = document.createElement('button');
+    sw.className = 'swatch';
+    sw.style.background = c;
+    if (targets.every(pl => pl.fill === c)) sw.classList.add('active');
+    sw.addEventListener('click', () => { for (const pl of targets) pl.fill = c; render(); renderDesign(); });
+    fillRow.appendChild(sw);
+  }
+  // free color picker
+  const fillColor = document.createElement('input');
+  fillColor.type = 'color';
+  fillColor.value = targets[0].fill || '#6ee7b7';
+  fillColor.addEventListener('input', () => { for (const pl of targets) pl.fill = fillColor.value; render(); });
+  fillColor.addEventListener('change', renderDesign);
+  fillRow.appendChild(fillColor);
+  fillSec.appendChild(fillRow);
+  body.appendChild(fillSec);
+
+  // STROKE
+  const strokeSec = document.createElement('div');
+  strokeSec.style.marginTop = '14px';
+  strokeSec.innerHTML = '<label class="inline" style="margin-bottom:6px;display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.06em;">Stroke</label>';
+  const strokeRow = document.createElement('div');
+  strokeRow.className = 'swatch-row';
+  const sNone = document.createElement('button');
+  sNone.className = 'swatch none';
+  sNone.title = 'Default stroke';
+  sNone.addEventListener('click', () => { for (const pl of targets) pl.stroke = null; render(); renderDesign(); });
+  if (targets.every(pl => !pl.stroke)) sNone.classList.add('active');
+  strokeRow.appendChild(sNone);
+  for (const c of PALETTE) {
+    const sw = document.createElement('button');
+    sw.className = 'swatch';
+    sw.style.background = c;
+    if (targets.every(pl => pl.stroke === c)) sw.classList.add('active');
+    sw.addEventListener('click', () => { for (const pl of targets) pl.stroke = c; render(); renderDesign(); });
+    strokeRow.appendChild(sw);
+  }
+  const strokeColor = document.createElement('input');
+  strokeColor.type = 'color';
+  strokeColor.value = targets[0].stroke || '#cbd1dc';
+  strokeColor.addEventListener('input', () => { for (const pl of targets) pl.stroke = strokeColor.value; render(); });
+  strokeColor.addEventListener('change', renderDesign);
+  strokeRow.appendChild(strokeColor);
+  strokeSec.appendChild(strokeRow);
+  body.appendChild(strokeSec);
+
+  // INFO
+  const info = document.createElement('div');
+  info.style.cssText = 'margin-top:14px; font-size:11px; color:var(--muted);';
+  info.innerHTML = targets.map(t => {
+    if (t instanceof Circle) return `${t.id} — circle, r ≈ ${t.radius.toFixed(0)}, area ≈ ${(Math.PI * t.radius * t.radius).toFixed(0)}`;
+    return `${t.id} — ${t.pts.length} pts${t.closed ? `, closed, area ≈ ${t.area().toFixed(0)}, perim ≈ ${t.perimeter().toFixed(0)}` : ', open'}`;
+  }).join('<br>');
+  body.appendChild(info);
+}
+
+// Re-render the design tab when selection changes (so the swatches reflect current target),
+// and reposition the constraint puck.
+const _originalRender = render;
+render = function() {
+  _originalRender();
+  if (activeTab === 'design') renderDesign();
+  refreshPuck();
+};
+
+// boot
+setTheme('night');
+setTab('cad');
+applyView();
+render();
+// Re-fit aspect on resize so pan/zoom math doesn't drift after the window changes shape.
+new ResizeObserver(() => { applyView(); render(); }).observe(svg);
+loadSolver();
+</script>
+</body>
+</html>
